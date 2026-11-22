@@ -52,6 +52,13 @@ export function AddWishSheet({
   const [submitError, setSubmitError] = useState<string | null>(null)
 
   useEffect(() => {
+    // Сброс состояния валидации при открытии формы
+    setTitleTouched(false)
+    setCategoryAttempted(false)
+    setSubmitError(null)
+  }, [isOpen])
+
+  useEffect(() => {
     const timer = window.setTimeout(() => {
       inputRef.current?.focus()
     }, 50)
