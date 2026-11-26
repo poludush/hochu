@@ -3,13 +3,19 @@ import { CATEGORIES, type CategoryId, type Status, type Wish } from '../types'
 export const STORAGE_KEY = 'hochu.wishes.v1'
 export const BACKUP_KEY = 'hochu.wishes.v1.backup'
 
-export type StorageKind = 'local' | 'unavailable'
-export type ReadErrorReason = 'corrupt' | 'unsupported-version'
+export type StorageKind = 'local' | 'cloud' | 'unavailable'
+export type ReadErrorReason =
+  | 'corrupt'
+  | 'unsupported-version'
+  | 'network'
+  | 'session'
+  | 'server'
 
 export type ReadError = {
   status: 'read-error'
   reason: ReadErrorReason
   raw: string | null
+  message?: string
 }
 
 export type CatalogLoad =
@@ -131,6 +137,46 @@ function getStorage(): Storage | null {
   } catch {
     return null
   }
+}
+
+export type LocalCatalogSnapshot =
+  | { status: 'empty' }
+  | { status: 'unavailable' }
+  | { status: 'ready'; items: Wish[]; raw: string }
+  | { status: 'invalid'; reason: ReadErrorReason; raw: string }
+
+/**
+ * Чтение локального каталога для переноса в аккаунт.
+ *
+ * Ключ `hochu.wishes.v1` при этом не изменяется и не удаляется: после
+ * переноса он остаётся аварийной копией на устройстве.
+ */
+export function readLocalCatalogSnapshot(): LocalCatalogSnapshot {
+  const storage = getStorage()
+
+  if (storage === null) {
+    return { status: 'unavailable' }
+  }
+
+  let raw: string | null
+
+  try {
+    raw = storage.getItem(STORAGE_KEY)
+  } catch {
+    return { status: 'unavailable' }
+  }
+
+  if (raw === null) {
+    return { status: 'empty' }
+  }
+
+  const parsed = parseStored(raw)
+
+  if (!parsed.ok) {
+    return { status: 'invalid', reason: parsed.reason, raw }
+  }
+
+  return { status: 'ready', items: copyItems(parsed.items), raw }
 }
 
 export function createLocalWishRepository(): WishRepository {
