@@ -145,10 +145,6 @@ export function AuthSheet({
           <h2 id="auth-title" className="auth-title" tabIndex={-1}>
             Войти
           </h2>
-          <p className="auth-notice">
-            Вход по почте и паролю. Желания хранятся в аккаунте и доступны на
-            всех устройствах.
-          </p>
         </div>
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>

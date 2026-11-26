@@ -659,10 +659,21 @@ function CatalogApp({ user, onSignOut }: CatalogAppProps) {
         <header className="app-header">
           <h1 className="app-header__title">Хочу попробовать</h1>
           <div className="app-header__meta">
-            <p className="app-header__count">
-              <span className="app-header__count-value">{items.length}</span>{' '}
-              {desiresWord(items.length)}
-            </p>
+            {isLoading ? (
+              <p className="app-header__count" aria-hidden="true">
+                <span className="app-header__count-skeleton" />
+              </p>
+            ) : readError !== null ? (
+              <p className="app-header__count">
+                <span aria-hidden="true">—</span>
+                <span className="sr-only">Количество желаний неизвестно</span>
+              </p>
+            ) : (
+              <p className="app-header__count">
+                <span className="app-header__count-value">{items.length}</span>{' '}
+                {desiresWord(items.length)}
+              </p>
+            )}
             <AuthHeader
               email={user.email ?? ''}
               onSignOut={onSignOut}

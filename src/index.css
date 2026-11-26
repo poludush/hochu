@@ -214,6 +214,15 @@ svg {
   font-variant-numeric: tabular-nums;
 }
 
+.app-header__count-skeleton {
+  display: inline-block;
+  width: 72px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--skeleton);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
 /* System notices */
 
 .system-notice {
