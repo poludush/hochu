@@ -1,7 +1,7 @@
 # Текущий визуальный стиль — «Хочу попробовать»
 
-**Статус:** снимок текущей реализации, сверен с кодом 2026-11-22.
-**Источник:** `src/index.css` (1396 строк), `src/App.tsx`, `src/components/*`.
+**Статус:** снимок текущей реализации, сверен с кодом 2026-11-26.
+**Источник:** `src/index.css` (1461 строка), `src/App.tsx`, `src/components/*`.
 **Отношение к DESIGN.md:** целевая система из `DESIGN.md` в целом реализована. Отдельные расхождения и незакрытые места перечислены в §13 — они описывают то, что в коде сейчас, а не цель.
 
 ---
@@ -219,7 +219,7 @@
 - `.app-header` — padding `40px 0 16px`; от 640 px — `48px 0 16px`.
 - Заголовок — 30 px / 700, line-height 1.13, `-0.02em`, `text-wrap: balance`.
 - `.app-header__meta` — flex, wrap, space-between, gap `8px 12px`, margin-top 4 px.
-- Счётчик — 14 px `--ink-secondary`; значение 500, tabular-nums.
+- Счётчик — 14 px `--ink-secondary`; значение 500, tabular-nums. Пока каталог загружается, вместо счётчика — `.app-header__count-skeleton`: inline-block, 72 × 14 px, radius 999 px, фон `--skeleton`, пульсация как у карточек. При ошибке чтения — «—» и `.sr-only`-текст «Количество желаний неизвестно».
 - `.app-header__auth` — кнопка «Войти» / аватар: outline-пилюля 44 px, padding `0 14px`, рамка 1 px `--line-strong`, фон `--surface`, текст `--ink`, 14 px / 600, `margin-right: 0`, правый край пилюли совпадает с краем контента, hover `--surface-hover`; вариант с профилем — круг 44 × 44 px без рамки и фона, `margin-right: -4px` (аватар 36 px внутри кнопки 44 px), правый край совпадает с краем контента, фокус-кольцо 2 px `--ink-secondary` по аватару, внешнее кольцо кнопки скрыто.
 
 ### 9.2. Системные уведомления
@@ -348,16 +348,16 @@
 - Предупреждение — 13 px / 600 / 1.45, `--danger`, margin-bottom 8 px.
 - Recovery-ошибка — margin-top 14 px, padding `12px 14px`, radius 12 px, фон `--danger-soft`, текст `--danger`, 13 px / 1.45.
 
-### 9.15. Демо-вход (только dev)
+### 9.15. Вход
 
 - `.auth-panel` — gap 16 px.
-- `.auth-lead` — колонка, gap 8 px: заголовок шага и плашка.
+- `.auth-form` — колонка, gap 16 px: поля входа и кнопка.
+- `.auth-lead` — колонка, gap 8 px: заголовок шага. В листе входа плашки под заголовком нет.
 - `.auth-top` — flex, gap 8 px; `.auth-back` — ghost-кнопка, `margin-left: -12px`, padding `0 12px`.
-- `.auth-heading` — flex, wrap, gap 8 px; метка «Демо» стоит рядом с заголовком.
-- `.auth-badge` — `--surface-muted`, `--ink-secondary`, 12 px / 600, radius 999 px, padding `3px 10px`.
+- `.auth-heading` — flex, wrap, gap 8 px; `.auth-badge` — `--surface-muted`, `--ink-secondary`, 12 px / 600, radius 999 px, padding `3px 10px`; в разметке не используются.
 - `.auth-title` — 22 px / 700 / 1.25 / `-0.015em`; фокус-кольцо скрыто (`outline: none`).
 - `.auth-subtitle` — 14 px / 1.5, `--ink-secondary`, `overflow-wrap: anywhere`.
-- `.auth-notice` — плашка `--canvas`, radius 16 px, padding `12px 14px`, 13 px / 1.45, `--ink-secondary`, `overflow-wrap: anywhere`; стоит под заголовком на всех шагах.
+- `.auth-notice` — плашка `--canvas`, radius 16 px, padding `12px 14px`, 13 px / 1.45, `--ink-secondary`, `overflow-wrap: anywhere`; используется в профиле и листе миграции, в листе входа не показывается.
 - `.auth-question` — 16 px / 700 / 1.35.
 - `.auth-actions` — колонка, gap 8 px, margin-top 8 px.
 - `.auth-action` — ширина 100 %, height 44 px, radius 999 px, 14 px / 600 (выравнивает primary, outline и ghost).
@@ -422,7 +422,7 @@
 Это не цель, а фактическое состояние кода:
 
 1. **`--accent` перекрыт.** В начале `:root` объявлен зелёный `#46E959`, но в shadcn-блоке ниже `--accent: var(--surface-muted)`. Итоговое значение — `#E2E1E4`. Поэтому focus-ring на тёмных поверхностях светло-серый, а не зелёный; зелёный акцент остался только в `--accent-soft` (подсветка карточки).
-2. **Неиспользуемые классы.** `.status-label--want`, `.status-label--tried`, `.button--secondary`, `--accent-hover`, `--accent-pressed`, `--on-accent` объявлены, но в разметке не применяются.
+2. **Неиспользуемые классы.** `.status-label--want`, `.status-label--tried`, `.button--secondary`, `--accent-hover`, `--accent-pressed`, `--on-accent`, `.auth-top`, `.auth-back`, `.auth-heading`, `.auth-badge`, `.auth-otp`, `.auth-accounts`, `.auth-account` объявлены, но в разметке не применяются: шаг с кодом и демо-вход удалены.
 3. **Два источника стилей, CSS побеждает.** Пользовательские правила в `index.css` не обёрнуты в `@layer`, поэтому имеют приоритет над Tailwind-утилитами. Примеры: у действия статуса фактический padding `0 14px`, хотя в разметке стоят `px-3 py-2`; фон белый `--surface`, хотя стоит `bg-transparent`; кнопка «Отмена» в форме растягивается наравне с «Добавить» (`flex: 1 1 0` из `.button--ghost`), хотя в разметке есть `flex-0`.
 4. **Дублирование медиазапроса.** Блок `@media (min-width: 640px)` для шапки и sheet повторён дважды; внутри второго есть пустое правило `.wish-card`.
 5. **Мёртвые файлы.** `src/components/ui/` содержит `checkbox`, `dialog`, `field`, `separator`, `skeleton`, `toggle`, `toggle-group`; в интерфейсе используются только `alert`, `badge`, `button`, `input`, `label`.

@@ -5,19 +5,22 @@ import {
   type MouseEvent,
   type SyntheticEvent,
 } from 'react'
-import type { MockSession } from '../../auth/authStore'
-import { initialOf } from '../../auth/mockAccounts'
+import { displayNameFromEmail, initialOf } from '../../auth/identity'
 
 type ProfileSheetProps = {
-  session: MockSession
+  email: string
   onClose: () => void
-  onSignOut: () => void
+  onSignOut: () => Promise<void>
 }
 
-export function ProfileSheet({ session, onClose, onSignOut }: ProfileSheetProps) {
+export function ProfileSheet({ email, onClose, onSignOut }: ProfileSheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const [isConfirming, setIsConfirming] = useState(false)
+  const [isSigningOut, setIsSigningOut] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const name = displayNameFromEmail(email)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -55,6 +58,26 @@ export function ProfileSheet({ session, onClose, onSignOut }: ProfileSheetProps)
     }
   }
 
+  async function handleSignOut() {
+    if (isSigningOut) {
+      return
+    }
+
+    setIsSigningOut(true)
+    setError(null)
+
+    try {
+      await onSignOut()
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : 'Не удалось выйти. Попробуйте снова.',
+      )
+      setIsSigningOut(false)
+    }
+  }
+
   return (
     <dialog
       ref={dialogRef}
@@ -64,52 +87,58 @@ export function ProfileSheet({ session, onClose, onSignOut }: ProfileSheetProps)
       onClick={handleClick}
     >
       <div className="sheet__panel auth-panel">
-        <div className="auth-heading">
-          <h2
-            ref={headingRef}
-            id="profile-title"
-            className="auth-title"
-            tabIndex={-1}
-          >
-            Профиль
-          </h2>
-          <span className="auth-badge">Демо</span>
-        </div>
+        <h2
+          ref={headingRef}
+          id="profile-title"
+          className="auth-title"
+          tabIndex={-1}
+        >
+          Профиль
+        </h2>
 
         <div className="auth-profile">
           <span className="auth-avatar" aria-hidden="true">
-            {initialOf(session.name)}
+            {initialOf(name)}
           </span>
           <div className="auth-profile__text">
-            <p className="auth-profile__name">{session.name}</p>
-            <p className="auth-profile__email">{session.email}</p>
+            <p className="auth-profile__name">{name}</p>
+            <p className="auth-profile__email">{email}</p>
           </div>
         </div>
 
         <p className="auth-notice">
-          Желания хранятся в этом браузере, а не в аккаунте: между
-          устройствами ничего не синхронизируется.
+          Желания хранятся в аккаунте. Войдите с этой почтой на другом
+          устройстве, чтобы увидеть тот же каталог.
         </p>
+
+        {error !== null && (
+          <p className="form-hint form-hint--error" role="alert">
+            {error}
+          </p>
+        )}
 
         {isConfirming ? (
           <>
             <h3 className="auth-question">Выйти из аккаунта?</h3>
             <p className="auth-subtitle">
-              Это демо-вход: желания останутся на этом устройстве и не
-              привязаны к аккаунту.
+              Желания останутся в аккаунте. Чтобы снова увидеть каталог, нужно
+              будет войти заново.
             </p>
             <div className="auth-actions">
               <button
                 type="button"
                 className="button button--outline auth-action"
-                onClick={onSignOut}
+                onClick={() => void handleSignOut()}
+                disabled={isSigningOut}
+                aria-busy={isSigningOut}
               >
-                Выйти
+                {isSigningOut ? 'Выходим…' : 'Выйти'}
               </button>
               <button
                 type="button"
                 className="button button--primary auth-action"
                 onClick={() => setIsConfirming(false)}
+                disabled={isSigningOut}
               >
                 Отмена
               </button>

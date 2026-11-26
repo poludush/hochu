@@ -1,20 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { User } from '@supabase/supabase-js'
 import { AddWishSheet } from './components/AddWishSheet'
+import { AuthGate } from './components/AuthGate'
+import { CloudErrorScreen } from './components/CloudErrorScreen'
+import { ConfigErrorScreen } from './components/ConfigErrorScreen'
 import { FilterChips } from './components/FilterChips'
-import { Plus, AlertTriangle } from 'lucide-react'
-import { StorageErrorScreen } from './components/StorageErrorScreen'
+import { MigrationSheet } from './components/MigrationSheet'
 import { WishCard } from './components/WishCard'
-import { AuthHeader as AuthHeaderView } from './components/auth/AuthHeader'
-import { AUTH_ENABLED } from './auth/flag'
-import { openCatalog } from './data/catalog'
+import { AuthHeader } from './components/auth/AuthHeader'
+import { useAuth } from './auth/useAuth'
+import { openCloudCatalog } from './data/catalog'
 import {
-  StorageBackupError,
-  StorageResetError,
+  hasLocalMigrationFlag,
+  markLocalMigrated,
+  migrateLocalWishes,
+} from './data/localMigration'
+import {
+  readLocalCatalogSnapshot,
   type CatalogLoad,
   type ReadError,
-  type StorageKind,
   type WishRepository,
 } from './data/wishRepository'
+import { isSupabaseConfigured, supabase } from './lib/supabase'
+import { Plus, AlertTriangle } from 'lucide-react'
 import {
   getCategoryLabel,
   type CategoryId,
@@ -27,12 +35,6 @@ const SKELETON_ROWS = [1, 2, 3]
 const HIGHLIGHT_MS = 1500
 const UNDO_MS = 5000
 
-/**
- * Демо-вход подключается только в dev. В production-сборке `AUTH_ENABLED`
- * равно `false`, ветка становится мёртвой и модуль выпадает из бандла.
- */
-const AuthHeader = AUTH_ENABLED ? AuthHeaderView : null
-
 function sortWishes(items: Wish[]): Wish[] {
   return [...items].sort((a, b) => {
     if (a.status !== b.status) return a.status === 'want' ? -1 : 1
@@ -41,6 +43,10 @@ function sortWishes(items: Wish[]): Wish[] {
 }
 
 type SheetTrigger = 'fab' | 'empty'
+
+type LocalMigrationRequest =
+  | { kind: 'valid'; items: Wish[]; raw: string }
+  | { kind: 'invalid'; raw: string }
 
 function desiresWord(count: number): string {
   const mod100 = count % 100
@@ -58,12 +64,59 @@ function desiresWord(count: number): string {
   return 'желаний'
 }
 
+function downloadText(raw: string, filename: string) {
+  const blob = new Blob([raw], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+
+  link.href = url
+  link.download = filename
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
 function App() {
+  const auth = useAuth()
+  const [notice, setNotice] = useState<string | null>(null)
+
+  async function handleSignOut() {
+    await auth.signOut()
+    setNotice('Вы вышли. Желания сохранены в аккаунте.')
+  }
+
+  if (!isSupabaseConfigured) {
+    return <ConfigErrorScreen />
+  }
+
+  if (auth.status === 'loading') {
+    return <AuthGate checking onSignIn={auth.signIn} />
+  }
+
+  if (auth.user === null) {
+    return <AuthGate notice={notice} onSignIn={auth.signIn} />
+  }
+
+  return (
+    <CatalogApp
+      key={auth.user.id}
+      user={auth.user}
+      onSignOut={handleSignOut}
+    />
+  )
+}
+
+type CatalogAppProps = {
+  user: User
+  onSignOut: () => Promise<void>
+}
+
+function CatalogApp({ user, onSignOut }: CatalogAppProps) {
   const [repository, setRepository] = useState<WishRepository | null>(null)
   const [items, setItems] = useState<Wish[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [readError, setReadError] = useState<ReadError | null>(null)
-  const [storageKind, setStorageKind] = useState<StorageKind>('local')
   const [filter, setFilter] = useState<FilterValue>('all')
 
   const [isSheetOpen, setIsSheetOpen] = useState(false)
@@ -77,27 +130,38 @@ function App() {
   const [editingWish, setEditingWish] = useState<Wish | null>(null)
 
   const [isRetrying, setIsRetrying] = useState(false)
-  const [isResetting, setIsResetting] = useState(false)
-  const [resetConfirmOpen, setResetConfirmOpen] = useState(false)
-  const [backupExists, setBackupExists] = useState(false)
-  const [recoveryError, setRecoveryError] = useState<string | null>(null)
+
+  const [migration, setMigration] = useState<LocalMigrationRequest | null>(null)
+  const [migrationError, setMigrationError] = useState<string | null>(null)
+  const [isMigrating, setIsMigrating] = useState(false)
 
   const fabRef = useRef<HTMLButtonElement>(null)
   const emptyAddRef = useRef<HTMLButtonElement>(null)
   const undoTimerRef = useRef<number | null>(null)
   const liveRegionRef = useRef<HTMLDivElement>(null)
+  const migrationDismissedRef = useRef(false)
   const pendingFocusRef = useRef<{
     wishId: string
     announcement: string | null
   } | null>(null)
   const deleteFocusRef = useRef<{ wishId: string | null } | null>(null)
   const focusTriggerAfterCloseRef = useRef(false)
-  const focusEmptyAfterResetRef = useRef(false)
 
   useEffect(() => {
     let cancelled = false
 
-    void openCatalog()
+    setIsLoading(true)
+    setReadError(null)
+    setItems([])
+    setMigration(null)
+    setMigrationError(null)
+    migrationDismissedRef.current = false
+
+    if (supabase === null) {
+      return
+    }
+
+    void openCloudCatalog(supabase, user.id)
       .then(({ repository: nextRepository, load }) => {
         if (cancelled) {
           return
@@ -105,7 +169,10 @@ function App() {
 
         setRepository(nextRepository)
         applyLoad(load)
-        setRecoveryError(null)
+
+        if (load.status === 'ready') {
+          offerMigration()
+        }
       })
       .catch((error: unknown) => {
         console.error('[hochu] Не удалось открыть каталог.', error)
@@ -114,19 +181,20 @@ function App() {
           setIsLoading(false)
           setReadError({
             status: 'read-error',
-            reason: 'corrupt',
+            reason: 'server',
             raw: null,
+            message:
+              'Сервер временно недоступен. Проверьте подключение и попробуйте ещё раз.',
           })
-          setRecoveryError(
-            'Не удалось открыть каталог. Перезагрузите страницу и попробуйте ещё раз.',
-          )
         }
       })
 
     return () => {
       cancelled = true
     }
-  }, [])
+    // Каталог перезагружается только при смене пользователя.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user.id])
 
   useEffect(() => {
     if (isLoading) {
@@ -213,20 +281,6 @@ function App() {
   }, [isSheetOpen, sheetTrigger])
 
   useEffect(() => {
-    if (
-      !focusEmptyAfterResetRef.current ||
-      isLoading ||
-      readError !== null ||
-      items.length > 0
-    ) {
-      return
-    }
-
-    emptyAddRef.current?.focus({ preventScroll: true })
-    focusEmptyAfterResetRef.current = false
-  }, [isLoading, readError, items.length])
-
-  useEffect(() => {
     return () => {
       if (undoTimerRef.current !== null) {
         window.clearTimeout(undoTimerRef.current)
@@ -243,18 +297,34 @@ function App() {
   function applyLoad(load: CatalogLoad) {
     if (load.status === 'ready') {
       setItems(sortWishes(load.items))
-      setStorageKind(load.storage)
       setReadError(null)
-      setResetConfirmOpen(false)
-      setIsResetting(false)
     } else {
       setItems([])
-      setStorageKind('local')
       setReadError(load)
-      setResetConfirmOpen(false)
     }
 
     setIsLoading(false)
+  }
+
+  function offerMigration() {
+    if (migrationDismissedRef.current || hasLocalMigrationFlag(user)) {
+      return
+    }
+
+    const snapshot = readLocalCatalogSnapshot()
+
+    if (snapshot.status === 'ready' && snapshot.items.length > 0) {
+      setMigration({
+        kind: 'valid',
+        items: snapshot.items,
+        raw: snapshot.raw,
+      })
+      return
+    }
+
+    if (snapshot.status === 'invalid') {
+      setMigration({ kind: 'invalid', raw: snapshot.raw })
+    }
   }
 
   function clearUndoTimer() {
@@ -277,14 +347,11 @@ function App() {
     }
 
     const wish = await repository.add({ title, category, url })
-    const isSessionOnly = storageKind === 'unavailable'
     const categoryLabel = getCategoryLabel(wish.category)
 
     pendingFocusRef.current = {
       wishId: wish.id,
-      announcement: isSessionOnly
-        ? `Добавлено в текущую сессию: ${wish.title}, ${categoryLabel}`
-        : `Добавлено: ${wish.title}, ${categoryLabel}`,
+      announcement: `Добавлено: ${wish.title}, ${categoryLabel}`,
     }
     focusTriggerAfterCloseRef.current = false
     setItems((current) => [wish, ...current])
@@ -309,7 +376,11 @@ function App() {
       setActionError(null)
     } catch (error) {
       console.warn('[hochu] Не удалось изменить статус.', error)
-      setActionError('Не удалось сохранить статус. Попробуйте ещё раз.')
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : 'Не удалось сохранить статус. Попробуйте ещё раз.',
+      )
     }
   }
 
@@ -322,7 +393,11 @@ function App() {
       await repository.remove(wish.id)
     } catch (error) {
       console.warn('[hochu] Не удалось удалить желание.', error)
-      setActionError('Не удалось удалить желание. Изменения не сохранены.')
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : 'Не удалось удалить желание. Изменения не сохранены.',
+      )
       return
     }
 
@@ -388,7 +463,9 @@ function App() {
     } catch (error) {
       console.warn('[hochu] Не удалось восстановить желание.', error)
       setActionError(
-        'Не удалось восстановить желание. Изменения не сохранены.',
+        error instanceof Error
+          ? error.message
+          : 'Не удалось восстановить желание. Изменения не сохранены.',
       )
     }
   }
@@ -408,33 +485,28 @@ function App() {
       throw new Error('Каталог недоступен для записи.')
     }
 
-    try {
-      await repository.update(id, patch)
-      const title = patch.title.trim().slice(0, 120)
+    await repository.update(id, patch)
+    const title = patch.title.trim().slice(0, 120)
 
-      setItems((current) =>
-        current.map((item) => {
-          if (item.id !== id) return item
+    setItems((current) =>
+      current.map((item) => {
+        if (item.id !== id) return item
 
-          const updated: Wish = { ...item, title, category: patch.category }
+        const updated: Wish = { ...item, title, category: patch.category }
 
-          if (patch.url === null) {
-            delete updated.url
-          } else {
-            updated.url = patch.url
-          }
+        if (patch.url === null) {
+          delete updated.url
+        } else {
+          updated.url = patch.url
+        }
 
-          return updated
-        }),
-      )
-      setEditingWish(null)
-      setIsSheetOpen(false)
-      setActionError(null)
-      focusTriggerAfterCloseRef.current = true
-    } catch (error) {
-      console.warn('[hochu] Не удалось сохранить желание.', error)
-      throw error
-    }
+        return updated
+      }),
+    )
+    setEditingWish(null)
+    setIsSheetOpen(false)
+    setActionError(null)
+    focusTriggerAfterCloseRef.current = true
   }
 
   function handleClose() {
@@ -449,101 +521,94 @@ function App() {
     }
 
     setIsRetrying(true)
-    setRecoveryError(null)
 
     try {
       const load = await repository.retry()
       applyLoad(load)
 
-      if (load.status === 'read-error') {
-        setRecoveryError(
-          'Данные всё ещё не читаются. Проверьте хранилище и попробуйте снова.',
-        )
+      if (load.status === 'ready') {
+        offerMigration()
       }
     } catch (error) {
       console.error('[hochu] Не удалось повторить чтение.', error)
-      setRecoveryError('Не удалось повторить чтение. Попробуйте ещё раз.')
+      setReadError({
+        status: 'read-error',
+        reason: 'server',
+        raw: null,
+        message: 'Не удалось повторить чтение. Попробуйте ещё раз.',
+      })
     } finally {
       setIsRetrying(false)
     }
   }
 
-  function handleDownload() {
-    const raw = readError?.raw ?? repository?.getRawData() ?? null
-
-    if (raw === null) {
-      setRecoveryError('Копия недоступна: исходных данных нет.')
+  async function handleMigrate() {
+    if (
+      migration === null ||
+      migration.kind !== 'valid' ||
+      repository === null ||
+      supabase === null
+    ) {
       return
     }
 
-    const blob = new Blob([raw], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
+    setIsMigrating(true)
+    setMigrationError(null)
+
+    try {
+      await migrateLocalWishes(supabase, user.id, migration.items)
+
+      const load = await repository.retry()
+      applyLoad(load)
+
+      setMigration(null)
+      migrationDismissedRef.current = true
+      announce(
+        `Перенесено в аккаунт: ${migration.items.length} ${desiresWord(migration.items.length)}`,
+      )
+
+      try {
+        await markLocalMigrated(supabase, user)
+      } catch (flagError) {
+        setActionError(
+          flagError instanceof Error
+            ? flagError.message
+            : 'Не удалось сохранить отметку о переносе.',
+        )
+      }
+    } catch (error) {
+      console.warn('[hochu] Не удалось перенести желания.', error)
+      setMigrationError(
+        error instanceof Error
+          ? error.message
+          : 'Не удалось перенести желания. Попробуйте снова.',
+      )
+    } finally {
+      setIsMigrating(false)
+    }
+  }
+
+  function handleDismissMigration() {
+    migrationDismissedRef.current = true
+    setMigration(null)
+    setMigrationError(null)
+  }
+
+  function handleDownloadLocalCopy() {
+    if (migration === null) {
+      return
+    }
+
     const stamp = new Date()
       .toISOString()
       .slice(0, 19)
       .replaceAll('T', '-')
       .replaceAll(':', '-')
 
-    link.href = url
-    link.download = `hochu-wishes-backup-${stamp}.txt`
-    document.body.append(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 0)
-  }
-
-  function handleResetRequest() {
-    if (repository === null) {
-      return
-    }
-
-    setRecoveryError(null)
-    setBackupExists(repository.hasBackup())
-    setResetConfirmOpen(true)
-  }
-
-  function handleCancelReset() {
-    setResetConfirmOpen(false)
-    setRecoveryError(null)
-  }
-
-  async function handleConfirmReset() {
-    if (repository === null) {
-      return
-    }
-
-    setIsResetting(true)
-    setRecoveryError(null)
-
-    try {
-      await repository.resetToEmpty()
-      setItems([])
-      setStorageKind('local')
-      setReadError(null)
-      setResetConfirmOpen(false)
-      setBackupExists(false)
-      focusEmptyAfterResetRef.current = true
-      announce('Новый каталог создан.')
-    } catch (error) {
-      console.warn('[hochu] Не удалось начать новый каталог.', error)
-
-      if (error instanceof StorageBackupError) {
-        setRecoveryError(
-          'Не удалось создать резервную копию. Сброс не выполнен, исходные данные не изменены.',
-        )
-      } else if (error instanceof StorageResetError) {
-        setRecoveryError(
-          'Резервная копия создана, но пустой каталог сохранить не удалось. Исходные данные и копия не изменены.',
-        )
-      } else {
-        setRecoveryError(
-          'Не удалось начать новый каталог. Исходные данные не изменены.',
-        )
-      }
-    } finally {
-      setIsResetting(false)
-    }
+    downloadText(
+      migration.raw,
+      `hochu-wishes-local-backup-${stamp}.txt`,
+    )
   }
 
   const counts = useMemo<Record<FilterValue, number>>(() => {
@@ -579,7 +644,11 @@ function App() {
   const sheetInitialData = useMemo(
     () =>
       editingWish
-        ? { title: editingWish.title, category: editingWish.category, url: editingWish.url }
+        ? {
+            title: editingWish.title,
+            category: editingWish.category,
+            url: editingWish.url,
+          }
         : undefined,
     [editingWish],
   )
@@ -590,22 +659,27 @@ function App() {
         <header className="app-header">
           <h1 className="app-header__title">Хочу попробовать</h1>
           <div className="app-header__meta">
-            <p className="app-header__count">
-              <span className="app-header__count-value">{items.length}</span>{' '}
-              {desiresWord(items.length)}
-            </p>
-            {AuthHeader !== null && <AuthHeader count={items.length} />}
+            {isLoading ? (
+              <p className="app-header__count" aria-hidden="true">
+                <span className="app-header__count-skeleton" />
+              </p>
+            ) : readError !== null ? (
+              <p className="app-header__count">
+                <span aria-hidden="true">—</span>
+                <span className="sr-only">Количество желаний неизвестно</span>
+              </p>
+            ) : (
+              <p className="app-header__count">
+                <span className="app-header__count-value">{items.length}</span>{' '}
+                {desiresWord(items.length)}
+              </p>
+            )}
+            <AuthHeader
+              email={user.email ?? ''}
+              onSignOut={onSignOut}
+            />
           </div>
         </header>
-
-        {storageKind === 'unavailable' && readError === null && (
-          <div className="system-notice" role="status">
-            <AlertTriangle className="system-notice__icon h-[20px] w-[20px]" />
-            <span>
-              Хранилище недоступно. Изменения не сохранятся после перезагрузки.
-            </span>
-          </div>
-        )}
 
         {actionError !== null && (
           <div className="system-notice system-notice--error" role="alert">
@@ -626,19 +700,14 @@ function App() {
               ))}
             </div>
           ) : readError !== null ? (
-            <StorageErrorScreen
-              reason={readError.reason}
-              rawAvailable={readError.raw !== null}
-              backupExists={backupExists}
+            <CloudErrorScreen
+              message={
+                readError.message ??
+                'Сервер временно недоступен. Попробуйте ещё раз.'
+              }
               isRetrying={isRetrying}
-              isResetting={isResetting}
-              confirmOpen={resetConfirmOpen}
-              recoveryError={recoveryError}
-              onRetry={handleRetry}
-              onDownload={handleDownload}
-              onRequestReset={handleResetRequest}
-              onCancelReset={handleCancelReset}
-              onConfirmReset={handleConfirmReset}
+              onRetry={() => void handleRetry()}
+              onSignOut={() => void onSignOut()}
             />
           ) : isCatalogEmpty ? (
             <div className="empty-state">
@@ -723,6 +792,18 @@ function App() {
           initialData={sheetInitialData}
           onEdit={handleSave}
           editId={editingWish?.id}
+        />
+      )}
+
+      {migration !== null && (
+        <MigrationSheet
+          kind={migration.kind}
+          count={migration.kind === 'valid' ? migration.items.length : 0}
+          error={migrationError}
+          isMigrating={isMigrating}
+          onMigrate={() => void handleMigrate()}
+          onDismiss={handleDismissMigration}
+          onDownload={handleDownloadLocalCopy}
         />
       )}
     </div>
