@@ -1,0 +1,72 @@
+import { vi } from "vitest"
+import type {
+  AuthChangeEvent,
+  Session,
+  SupabaseClient,
+  User,
+} from "@supabase/supabase-js"
+
+export type FakeAuthError = {
+  message: string
+  status?: number
+  code?: string
+}
+
+export type FakeSupabaseAuthOptions = {
+  session?: Session | null
+  getSessionError?: FakeAuthError | null
+  signInResult?: { data: { user: User | null }; error: FakeAuthError | null }
+  signOutError?: FakeAuthError | null
+}
+
+/**
+ * Двойник `supabase.auth` для тестов `useAuth`.
+ *
+ * Повторяет ровно тот контракт, который использует приложение:
+ * `getSession`, `onAuthStateChange`, `signInWithPassword`, `signOut`.
+ * Событие входа/выхода можно «прислать» вручную через `emit`.
+ */
+export function createFakeSupabaseAuth(options: FakeSupabaseAuthOptions = {}) {
+  const listeners: Array<
+    (event: AuthChangeEvent, session: Session | null) => void
+  > = []
+
+  const getSession = vi.fn(async () => ({
+    data: { session: options.session ?? null },
+    error: options.getSessionError ?? null,
+  }))
+
+  const unsubscribe = vi.fn()
+
+  const onAuthStateChange = vi.fn(
+    (callback: (event: AuthChangeEvent, session: Session | null) => void) => {
+      listeners.push(callback)
+      return { data: { subscription: { unsubscribe } } }
+    },
+  )
+
+  const signInWithPassword = vi.fn(
+    async (_credentials: { email: string; password: string }) =>
+      options.signInResult ?? { data: { user: null }, error: null },
+  )
+
+  const signOut = vi.fn(async () => ({ error: options.signOutError ?? null }))
+
+  const client = {
+    auth: { getSession, onAuthStateChange, signInWithPassword, signOut },
+  } as unknown as SupabaseClient
+
+  return {
+    client,
+    getSession,
+    onAuthStateChange,
+    signInWithPassword,
+    signOut,
+    unsubscribe,
+    emit(event: AuthChangeEvent, session: Session | null) {
+      for (const listener of listeners) {
+        listener(event, session)
+      }
+    },
+  }
+}
