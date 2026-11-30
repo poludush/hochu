@@ -263,4 +263,37 @@ describe("App: каталог", () => {
       }),
     ).toBeInTheDocument()
   })
+
+  it("разрешает одинаковые названия и показывает обе карточки", async () => {
+    renderCatalog({
+      load: readyLoad([
+        makeWish({
+          id: "w1",
+          title: "Пад тай",
+          createdAt: "2026-11-29T10:00:00.000Z",
+        }),
+        makeWish({
+          id: "w2",
+          title: "Пад тай",
+          category: "movies",
+          createdAt: "2026-11-29T11:00:00.000Z",
+        }),
+      ]),
+    })
+
+    const headings = await screen.findAllByRole("heading", {
+      level: 2,
+      name: "Пад тай",
+    })
+
+    expect(headings).toHaveLength(2)
+
+    const ids = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-wish-id]"),
+    ).map((node) => node.dataset.wishId)
+
+    expect(ids).toHaveLength(2)
+    expect(new Set(ids).size).toBe(2)
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
 })

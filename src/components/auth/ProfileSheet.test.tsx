@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import { ProfileSheet } from "./ProfileSheet"
 
@@ -73,5 +74,26 @@ describe("ProfileSheet: поведение диалога", () => {
     )
     expect(screen.getByRole("button", { name: "Выйти" })).toBeEnabled()
     expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("после «Выйти» фокус на вопросе подтверждения", async () => {
+    const user = userEvent.setup()
+    renderSheet()
+
+    await user.click(screen.getByRole("button", { name: "Выйти" }))
+
+    expect(
+      screen.getByRole("heading", { name: "Выйти из аккаунта?" }),
+    ).toHaveFocus()
+  })
+
+  it("«Отмена» возвращает фокус на кнопку «Выйти»", async () => {
+    const user = userEvent.setup()
+    renderSheet()
+
+    await user.click(screen.getByRole("button", { name: "Выйти" }))
+    await user.click(screen.getByRole("button", { name: "Отмена" }))
+
+    expect(screen.getByRole("button", { name: "Выйти" })).toHaveFocus()
   })
 })

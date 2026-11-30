@@ -126,4 +126,41 @@ describe("App: сессия и вход через реальный useAuth", ()
     expect(screen.queryByText("Пока пусто")).not.toBeInTheDocument()
     expect(catalog.openCloudCatalog).not.toHaveBeenCalled()
   })
+
+  it("истёкшая сессия при загрузке показывает экран ошибки и «Войти заново»", async () => {
+    const fake = setupAuth({ session: { user } as Session })
+
+    catalog.openCloudCatalog.mockResolvedValue({
+      repository: createFakeWishRepository(),
+      load: {
+        status: "read-error",
+        reason: "session",
+        raw: null,
+        message: "Сессия истекла. Войдите снова.",
+      },
+    })
+
+    render(<App />)
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "Не удалось загрузить желания",
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Сессия истекла. Войдите снова."),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Данные в аккаунте не изменены/),
+    ).toBeInTheDocument()
+    expect(document.querySelectorAll("[data-wish-id]")).toHaveLength(0)
+    expect(document.querySelector(".fab")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Войти заново" }))
+
+    await waitFor(() => expect(fake.signOut).toHaveBeenCalledTimes(1))
+    expect(
+      await screen.findByRole("heading", { name: "Войдите в аккаунт" }),
+    ).toBeInTheDocument()
+  })
 })

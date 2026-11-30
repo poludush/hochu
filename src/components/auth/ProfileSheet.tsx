@@ -16,6 +16,9 @@ type ProfileSheetProps = {
 export function ProfileSheet({ email, onClose, onSignOut }: ProfileSheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const confirmHeadingRef = useRef<HTMLHeadingElement>(null)
+  const signOutButtonRef = useRef<HTMLButtonElement>(null)
+  const hasConfirmedRef = useRef(false)
   const [isConfirming, setIsConfirming] = useState(false)
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -46,6 +49,18 @@ export function ProfileSheet({ email, onClose, onSignOut }: ProfileSheetProps) {
       }
     }
   }, [])
+
+  useEffect(() => {
+    if (isConfirming) {
+      confirmHeadingRef.current?.focus({ preventScroll: true })
+      return
+    }
+
+    if (hasConfirmedRef.current) {
+      signOutButtonRef.current?.focus({ preventScroll: true })
+      hasConfirmedRef.current = false
+    }
+  }, [isConfirming])
 
   function handleCancel(event: SyntheticEvent<HTMLDialogElement>) {
     event.preventDefault()
@@ -119,7 +134,13 @@ export function ProfileSheet({ email, onClose, onSignOut }: ProfileSheetProps) {
 
         {isConfirming ? (
           <>
-            <h3 className="auth-question">Выйти из аккаунта?</h3>
+            <h3
+              ref={confirmHeadingRef}
+              className="auth-question"
+              tabIndex={-1}
+            >
+              Выйти из аккаунта?
+            </h3>
             <p className="auth-subtitle">
               Желания останутся в аккаунте. Чтобы снова увидеть каталог, нужно
               будет войти заново.
@@ -147,9 +168,13 @@ export function ProfileSheet({ email, onClose, onSignOut }: ProfileSheetProps) {
         ) : (
           <div className="auth-actions">
             <button
+              ref={signOutButtonRef}
               type="button"
               className="button button--outline auth-action"
-              onClick={() => setIsConfirming(true)}
+              onClick={() => {
+                hasConfirmedRef.current = true
+                setIsConfirming(true)
+              }}
             >
               Выйти
             </button>

@@ -114,4 +114,20 @@ describe("AddWishSheet", () => {
     expect(screen.getByLabelText("Название желания")).toHaveValue("  Пад тай  ")
     expect(onClose).not.toHaveBeenCalled()
   })
+
+  it("ограничивает название 120 символами и отправляет его целиком", async () => {
+    const { onAdd } = renderSheet()
+    const title = "Ж".repeat(120)
+    const input = screen.getByLabelText("Название желания")
+
+    expect(input).toHaveAttribute("maxlength", "120")
+
+    fireEvent.change(input, { target: { value: title } })
+    fireEvent.click(screen.getByRole("button", { name: "Еда" }))
+    fireEvent.click(screen.getByRole("button", { name: "Добавить" }))
+
+    await waitFor(() =>
+      expect(onAdd).toHaveBeenCalledWith(title, "food", undefined),
+    )
+  })
 })

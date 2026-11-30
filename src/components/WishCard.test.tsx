@@ -83,4 +83,15 @@ describe("WishCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Удалить «Пад тай»" }))
     expect(onRemove).toHaveBeenCalledWith(wish)
   })
+
+  it("название из 120 символов показывается целиком", () => {
+    const title = "Ж".repeat(120)
+    renderCard(makeWish({ title }))
+
+    const heading = screen.getByRole("heading", { level: 2, name: title })
+
+    expect(heading).toHaveTextContent(title)
+    expect(heading).toHaveClass("wish-card__title")
+    expect(heading.textContent).toHaveLength(120)
+  })
 })
