@@ -210,7 +210,7 @@ export function AddWishSheet({
           id="add-wish-title"
           className="form-title text-[1.375rem] font-bold text-[var(--ink)]"
         >
-          {editMode ? 'Редактировать желание' : 'Новое желание'}
+          {editMode ? 'Редактировать желание' : 'Добавить желание'}
         </h2>
 
         <div className="form-field">

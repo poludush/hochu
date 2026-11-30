@@ -19,6 +19,14 @@ function fillValidDraft() {
 }
 
 describe("AddWishSheet", () => {
+  it("в режиме добавления заголовок «Добавить желание»", () => {
+    renderSheet()
+
+    expect(
+      screen.getByRole("heading", { name: "Добавить желание" }),
+    ).toBeInTheDocument()
+  })
+
   it("без названия и категории кнопка «Добавить» неактивна", () => {
     renderSheet()
 
