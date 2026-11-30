@@ -9,8 +9,14 @@ if (process.env.CI && getSmokeCredentials() === null) {
   )
 }
 
-const baseURL =
+const configuredBaseURL =
   process.env.SMOKE_BASE_URL?.trim() || "https://poludush.github.io/hochu/"
+
+// page_url из deploy-pages может прийти без завершающего слэша.
+// Без него page.goto("./") уйдёт на корень github.io вместо /hochu/.
+const baseURL = configuredBaseURL.endsWith("/")
+  ? configuredBaseURL
+  : `${configuredBaseURL}/`
 
 export default defineConfig({
   testDir: "./e2e",
@@ -28,7 +34,9 @@ export default defineConfig({
   use: {
     baseURL,
     locale: "ru-RU",
-    trace: "retain-on-failure",
+    // В CI trace не сохраняем: он записывает значения полей, включая пароль,
+    // а артефакты публичного репозитория доступны читателям.
+    trace: process.env.CI ? "off" : "retain-on-failure",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
   },
