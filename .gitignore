@@ -29,3 +29,8 @@ dist-ssr
 # Environment files
 .env*
 !.env.example
+
+# Playwright
+playwright-report
+test-results
+blob-report
