@@ -15,12 +15,38 @@
 Продуктовая спецификация — в [PRD.md](./PRD.md), устройство данных и
 миграции — в [ARCHITECTURE.md](./ARCHITECTURE.md).
 
+## Демо-доступ
+
+Регистрации в приложении нет: пользователей создаёт владелец проекта.
+Для проверки используется отдельный демонстрационный аккаунт.
+
+- **Почта и пароль:** выданы в форме сдачи, в комментарии для проверяющего.
+  В репозитории они не хранятся.
+- В аккаунте уже есть тестовые желания: разные категории и оба статуса.
+- Данные вымышленные, личной информации нет.
+
+Как войти:
+
+1. Откройте https://poludush.github.io/hochu/
+2. Нажмите «Войти».
+3. Введите почту и пароль демо-аккаунта.
+4. После входа откроется каталог с желаниями.
+
+Что можно проверить:
+
+- фильтр по категориям;
+- добавление желания;
+- смену статуса «Хочу попробовать» → «Попробовано»;
+- удаление с отменой;
+- сохранение после перезагрузки страницы;
+- выход через профиль.
+
 ## Настройка Supabase
 
 1. Создайте проект в Supabase.
 2. Выполните [supabase/schema.sql](./supabase/schema.sql) в SQL Editor.
-3. В **Authentication → Providers → Email** оставьте провайдер включённым: вход по почте и паролю использует его.
-4. Создайте пользователей в **Authentication → Users → Add user**: почта, пароль и галочка **Auto Confirm User**. Регистрации из приложения нет — пользователей заводит владелец проекта. Для проверки изоляции создайте двух.
+3. В **Authentication → Sign In / Up** (или **Providers → Email**) оставьте вход по почте и паролю включённым и выключите **Allow new users to sign up**: регистрации из приложения нет.
+4. Создайте пользователей в **Authentication → Users → Add user**: почта, пароль и галочка **Auto Confirm User**. Пользователей заводит владелец проекта. Для проверки изоляции создайте двух, а для демонстрации — отдельный аккаунт (см. «Демо-доступ»).
 5. В **Authentication → URL Configuration** укажите адрес приложения (для локальной проверки достаточно Site URL `http://localhost:5173`).
 6. Убедитесь, что у таблицы `wishes` включён Data API (бейдж не
    «API DISABLED»).
@@ -45,6 +71,11 @@ VITE_SUPABASE_PUBLISHABLE_KEY=<publishable/anon key>
 ```
 
 `service_role` key в клиент не добавляйте: он обходит RLS.
+
+В `.env.example` также перечислены переменные для smoke-тестов:
+`SMOKE_TEST_EMAIL`, `SMOKE_TEST_PASSWORD` и `SMOKE_BASE_URL`. Значения
+храните только в `.env.local` или в GitHub Secrets: без префикса `VITE_`
+они не попадают в клиентскую сборку.
 
 Если переменные не заданы, приложение показывает экран «Не настроено
 подключение к Supabase» и **не** переключается молча в локальный режим.
@@ -120,7 +151,49 @@ npx pnpm install    # или: npm install
 загружать нативные модули вроде `@rolldown/binding-darwin-arm64`, из-за чего
 `vite build` падает с `Cannot find module '@rolldown/binding-darwin-universal'`.
 
-## Проверки
+## Тесты
+
+Юнит-тесты (Vitest, без браузера):
+
+```bash
+export PATH="$PWD/.tools/node/bin:$PATH"
+npm test            # один прогон, 23 файла / 129 тестов
+npm run test:watch  # режим разработки
+```
+
+Smoke-тесты (Playwright, настоящий Chromium по опубликованному адресу):
+
+```bash
+# один раз: установить браузер
+npx playwright install chromium
+
+npm run test:smoke         # без окна браузера
+npm run test:smoke:headed  # с видимым браузером
+```
+
+Для входа smoke использует отдельный тестовый аккаунт. Данные берутся из
+`.env.local`:
+
+```dotenv
+SMOKE_TEST_EMAIL=...
+SMOKE_TEST_PASSWORD=...
+```
+
+`SMOKE_BASE_URL` необязателен: по умолчанию проверяется
+`https://poludush.github.io/hochu/`. Для локальной сборки:
+`http://localhost:4173/hochu/`. Значения не печатаются в журнал.
+
+Где смотреть, на каком шаге остановился тест:
+
+- в терминале — файл и строка упавшего шага;
+- `npx playwright show-report` — HTML-отчёт со скриншотами;
+- `test-results/.../trace.zip` — покадровый trace:
+  `npx playwright show-trace test-results/.../trace.zip`.
+
+В CI smoke запускается после деплоя, trace отключён (в нём были бы видны
+введённые значения), отчёт лежит в артефакте `playwright-report`.
+
+## Линт и сборка
 
 ```bash
 export PATH="$PWD/.tools/node/bin:$PATH"
@@ -151,6 +224,38 @@ npm run lint        # oxlint
 - Удаление сохраняется сразу, undo доступен 5 секунд.
 - Два устройства: last-write-wins, без realtime.
 
+## Проверка перед публикацией
+
+В репозитории и истории коммитов не должно быть ключей, паролей и личных
+данных. Быстрая проверка:
+
+```bash
+git ls-files | grep -E '(^|/)\.env'   # ожидается только .env.example
+gitleaks detect --source . --log-opts="--all" --redact
+```
+
+`gitleaks` ставится через `brew install gitleaks` или берётся готовым
+бинарником из GitHub Releases.
+
+Ожидается: в git только `.env.example`, gitleaks не находит утечек.
+`.env.local` игнорируется через `.gitignore` и в историю не попадает.
+
+Проверить, какие адреса авторов видны в публичной истории:
+
+```bash
+git log --all --format='%an <%ae>' | sort -u
+```
+
+Если не хотите публиковать личный адрес, для будущих коммитов используйте
+GitHub noreply (`ID+ник@users.noreply.github.com`).
+
+В публичную сборку попадают только `VITE_SUPABASE_URL` и
+`VITE_SUPABASE_PUBLISHABLE_KEY`. `service_role`, пароль базы, SMTP и
+`SMOKE_TEST_*` в клиент не добавляются.
+
+Тестовые данные вымышленные: не добавляйте в демонстрационный аккаунт
+реальные почты, адреса и телефоны.
+
 ## Структура
 
 ```text
@@ -161,7 +266,7 @@ src/
   lib/
     supabase.ts                   createClient, проверка env
   auth/
-    useAuth.ts                    сессия, OTP, выход
+    useAuth.ts                    сессия, вход по паролю, выход
     identity.ts                   почта, имя, инициал
     messages.ts                   русские тексты ошибок Supabase
     mock*.ts, flag.ts             старые демо-модули, не импортируются
@@ -180,7 +285,7 @@ src/
     WishCard.tsx                  карточка желания
     auth/
       AuthHeader.tsx              кнопка профиля
-      AuthSheet.tsx               почта → код
+      AuthSheet.tsx               форма входа: почта и пароль
       ProfileSheet.tsx            профиль и подтверждение выхода
       Toast.tsx                   короткое уведомление
     ui/                           shadcn/ui; в интерфейсе используются
