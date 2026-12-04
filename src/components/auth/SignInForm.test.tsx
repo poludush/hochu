@@ -1,13 +1,21 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
-import { AuthSheet } from "./AuthSheet"
+import { AUTH_TEXT } from "../../auth/messages"
+import { SignInForm } from "./SignInForm"
 
-function renderSheet(onSignIn = vi.fn().mockResolvedValue(undefined)) {
-  const onClose = vi.fn()
+function renderForm(onSignIn = vi.fn().mockResolvedValue(undefined)) {
+  const onSwitchToSignUp = vi.fn()
+  const onEmailNotConfirmed = vi.fn()
 
-  render(<AuthSheet onSignIn={onSignIn} onClose={onClose} />)
+  render(
+    <SignInForm
+      onSignIn={onSignIn}
+      onSwitchToSignUp={onSwitchToSignUp}
+      onEmailNotConfirmed={onEmailNotConfirmed}
+    />,
+  )
 
-  return { onSignIn, onClose }
+  return { onSignIn, onSwitchToSignUp, onEmailNotConfirmed }
 }
 
 function fillCredentials(email: string, password: string) {
@@ -19,9 +27,9 @@ function fillCredentials(email: string, password: string) {
   })
 }
 
-describe("AuthSheet", () => {
+describe("SignInForm", () => {
   it("пустые поля дают ошибки и фокус на почте", () => {
-    renderSheet()
+    renderForm()
 
     fireEvent.click(screen.getByRole("button", { name: "Войти" }))
 
@@ -31,7 +39,7 @@ describe("AuthSheet", () => {
   })
 
   it("опечатка в почте блокирует отправку", () => {
-    const { onSignIn } = renderSheet()
+    const { onSignIn } = renderForm()
     fillCredentials("bad", "123456")
 
     fireEvent.click(screen.getByRole("button", { name: "Войти" }))
@@ -43,7 +51,7 @@ describe("AuthSheet", () => {
   })
 
   it("короткий пароль блокирует отправку", () => {
-    const { onSignIn } = renderSheet()
+    const { onSignIn } = renderForm()
     fillCredentials("anna@mail.ru", "123")
 
     fireEvent.click(screen.getByRole("button", { name: "Войти" }))
@@ -55,7 +63,7 @@ describe("AuthSheet", () => {
   })
 
   it("отправляет нормализованную почту и пароль", async () => {
-    const { onSignIn } = renderSheet()
+    const { onSignIn } = renderForm()
     fillCredentials(" Test@Mail.RU ", "secret1")
 
     fireEvent.click(screen.getByRole("button", { name: "Войти" }))
@@ -73,7 +81,7 @@ describe("AuthSheet", () => {
           "Неверная почта или пароль. Проверьте раскладку и попробуйте снова.",
         ),
       )
-    renderSheet(onSignIn)
+    renderForm(onSignIn)
     fillCredentials("anna@mail.ru", "wrong1")
 
     fireEvent.click(screen.getByRole("button", { name: "Войти" }))
@@ -87,11 +95,33 @@ describe("AuthSheet", () => {
     )
   })
 
-  it("закрывается по клику на оверлей", () => {
-    const { onClose } = renderSheet()
+  it("неподтверждённая почта передаётся наверх без ошибки в форме", async () => {
+    const onSignIn = vi
+      .fn()
+      .mockRejectedValue(new Error(AUTH_TEXT.emailNotConfirmed))
+    const { onEmailNotConfirmed } = renderForm(onSignIn)
+    fillCredentials("anna@mail.ru", "secret1")
 
-    fireEvent.click(screen.getByRole("dialog"))
+    fireEvent.click(screen.getByRole("button", { name: "Войти" }))
 
-    expect(onClose).toHaveBeenCalledTimes(1)
+    await waitFor(() =>
+      expect(onEmailNotConfirmed).toHaveBeenCalledWith("anna@mail.ru"),
+    )
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("ссылка на регистрацию передаёт введённую почту", () => {
+    const { onSwitchToSignUp } = renderForm()
+    fireEvent.change(screen.getByLabelText("Почта"), {
+      target: { value: " Test@Mail.RU " },
+    })
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Зарегистрироваться",
+      }),
+    )
+
+    expect(onSwitchToSignUp).toHaveBeenCalledWith("test@mail.ru")
   })
 })

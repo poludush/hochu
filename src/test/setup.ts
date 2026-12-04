@@ -5,6 +5,8 @@ import { afterEach } from "vitest"
 afterEach(() => {
   cleanup()
   window.localStorage.clear()
+  window.sessionStorage.clear()
+  window.history.replaceState(null, "", "/")
 })
 
 if (typeof HTMLDialogElement !== "undefined") {

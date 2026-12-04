@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   displayNameFromEmail,
+  displayNameFromUser,
   initialOf,
   isValidEmail,
   isValidPassword,
@@ -30,8 +31,31 @@ describe("identity", () => {
     expect(displayNameFromEmail("")).toBe("Пользователь")
   })
 
+  it("displayNameFromUser берёт имя из metadata, иначе почту", () => {
+    expect(
+      displayNameFromUser({
+        email: "anna@mail.ru",
+        user_metadata: { name: "  Аня  " },
+      }),
+    ).toBe("Аня")
+    expect(
+      displayNameFromUser({
+        email: "anna@mail.ru",
+        user_metadata: {},
+      }),
+    ).toBe("anna")
+    expect(
+      displayNameFromUser({
+        email: "anna@mail.ru",
+        user_metadata: { name: 42 },
+      }),
+    ).toBe("anna")
+    expect(displayNameFromUser({ email: null })).toBe("Пользователь")
+  })
+
   it("initialOf возвращает заглавную первую букву или ?", () => {
     expect(initialOf("анна")).toBe("А")
     expect(initialOf("  ")).toBe("?")
+    expect(initialOf("🧡 Аня")).toBe("🧡")
   })
 })

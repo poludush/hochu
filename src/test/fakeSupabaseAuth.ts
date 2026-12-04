@@ -16,6 +16,11 @@ export type FakeSupabaseAuthOptions = {
   session?: Session | null
   getSessionError?: FakeAuthError | null
   signInResult?: { data: { user: User | null }; error: FakeAuthError | null }
+  signUpResult?: {
+    data: { user: User | null; session: Session | null }
+    error: FakeAuthError | null
+  }
+  resendError?: FakeAuthError | null
   signOutError?: FakeAuthError | null
 }
 
@@ -23,7 +28,8 @@ export type FakeSupabaseAuthOptions = {
  * Двойник `supabase.auth` для тестов `useAuth`.
  *
  * Повторяет ровно тот контракт, который использует приложение:
- * `getSession`, `onAuthStateChange`, `signInWithPassword`, `signOut`.
+ * `getSession`, `onAuthStateChange`, `signInWithPassword`, `signUp`,
+ * `resend`, `signOut`.
  * Событие входа/выхода можно «прислать» вручную через `emit`.
  */
 export function createFakeSupabaseAuth(options: FakeSupabaseAuthOptions = {}) {
@@ -50,10 +56,43 @@ export function createFakeSupabaseAuth(options: FakeSupabaseAuthOptions = {}) {
       options.signInResult ?? { data: { user: null }, error: null },
   )
 
+  const signUp = vi.fn(
+    async (_credentials: {
+      email: string
+      password: string
+      options?: {
+        emailRedirectTo?: string
+        data?: Record<string, unknown>
+      }
+    }) =>
+      options.signUpResult ?? {
+        data: { user: null, session: null },
+        error: null,
+      },
+  )
+
+  const resend = vi.fn(
+    async (_payload: {
+      type: "signup" | "email_change"
+      email: string
+      options?: {
+        emailRedirectTo?: string
+        data?: Record<string, unknown>
+      }
+    }) => ({ data: {}, error: options.resendError ?? null }),
+  )
+
   const signOut = vi.fn(async () => ({ error: options.signOutError ?? null }))
 
   const client = {
-    auth: { getSession, onAuthStateChange, signInWithPassword, signOut },
+    auth: {
+      getSession,
+      onAuthStateChange,
+      signInWithPassword,
+      signUp,
+      resend,
+      signOut,
+    },
   } as unknown as SupabaseClient
 
   return {
@@ -61,6 +100,8 @@ export function createFakeSupabaseAuth(options: FakeSupabaseAuthOptions = {}) {
     getSession,
     onAuthStateChange,
     signInWithPassword,
+    signUp,
+    resend,
     signOut,
     unsubscribe,
     emit(event: AuthChangeEvent, session: Session | null) {

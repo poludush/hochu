@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { supabase, isSupabaseConfigured } from '../lib/supabase'
-import { normalizeEmail } from './identity'
-import { authErrorMessage } from './messages'
+import { supabase, isSupabaseConfigured, initialAuthLink } from '../lib/supabase'
+import { normalizeEmail, normalizeName } from './identity'
+import { buildEmailRedirect, clearAuthLink } from './links'
+import { authErrorMessage, authLinkErrorMessage } from './messages'
 
 export type AuthStatus =
   | 'loading'
@@ -10,11 +11,23 @@ export type AuthStatus =
   | 'signed-in'
   | 'unconfigured'
 
+/** Результат регистрации: сразу вошли или ждём подтверждения почты. */
+export type SignUpResult = 'signed-in' | 'check-email'
+
 export type Auth = {
   status: AuthStatus
   user: User | null
+  /** Ошибка из ссылки в письме: устарела, уже использована и т. п. */
+  linkError: string | null
   signIn: (email: string, password: string) => Promise<void>
+  signUp: (
+    email: string,
+    password: string,
+    name?: string,
+  ) => Promise<SignUpResult>
+  resendConfirmation: (email: string) => Promise<void>
   signOut: () => Promise<void>
+  dismissLinkError: () => void
 }
 
 /**
@@ -25,6 +38,19 @@ function logAuthError(scope: string, error: unknown): void {
   if (import.meta.env.DEV) {
     console.error(`[hochu] ${scope}`, error)
   }
+}
+
+/** Supabase может сообщить о существующей почте ошибкой или пустым identities. */
+function isExistingAccountError(error: { code?: string; message: string }) {
+  const code = error.code ?? ''
+  const lower = error.message.toLowerCase()
+
+  return (
+    code === 'user_already_exists' ||
+    code === 'email_exists' ||
+    lower.includes('already registered') ||
+    lower.includes('already exists')
+  )
 }
 
 /**
@@ -38,6 +64,13 @@ export function useAuth(): Auth {
   const [status, setStatus] = useState<AuthStatus>(
     isSupabaseConfigured ? 'loading' : 'unconfigured',
   )
+  const [linkError, setLinkError] = useState<string | null>(() => {
+    if (initialAuthLink == null || initialAuthLink.type !== 'error') {
+      return null
+    }
+
+    return authLinkErrorMessage(initialAuthLink.errorCode)
+  })
 
   useEffect(() => {
     if (supabase === null) {
@@ -46,21 +79,28 @@ export function useAuth(): Auth {
 
     let active = true
 
-    void supabase.auth.getSession().then(({ data, error }) => {
-      if (!active) {
-        return
-      }
+    void supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (!active) {
+          return
+        }
 
-      if (error) {
-        console.warn('[hochu] Не удалось прочитать сессию.', error)
-        setUser(null)
-        setStatus('signed-out')
-        return
-      }
+        if (error) {
+          console.warn('[hochu] Не удалось прочитать сессию.', error)
+          setUser(null)
+          setStatus('signed-out')
+          return
+        }
 
-      setUser(data.session?.user ?? null)
-      setStatus(data.session ? 'signed-in' : 'signed-out')
-    })
+        setUser(data.session?.user ?? null)
+        setStatus(data.session ? 'signed-in' : 'signed-out')
+      })
+      .finally(() => {
+        // Токены из письма больше не нужны: убираем их из адресной строки
+        // после того, как supabase-js прочитал сессию.
+        clearAuthLink()
+      })
 
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!active) {
@@ -75,6 +115,10 @@ export function useAuth(): Auth {
       active = false
       data.subscription.unsubscribe()
     }
+  }, [])
+
+  const dismissLinkError = useCallback(() => {
+    setLinkError(null)
   }, [])
 
   const signIn = useCallback(async (email: string, password: string) => {
@@ -98,6 +142,68 @@ export function useAuth(): Auth {
     }
   }, [])
 
+  const signUp = useCallback(
+    async (
+      email: string,
+      password: string,
+      name = '',
+    ): Promise<SignUpResult> => {
+      if (supabase === null) {
+        throw new Error('Подключение к Supabase не настроено.')
+      }
+
+      const normalizedName = normalizeName(name)
+      const { data, error } = await supabase.auth.signUp({
+        email: normalizeEmail(email),
+        password,
+        options:
+          normalizedName.length > 0
+            ? {
+                emailRedirectTo: buildEmailRedirect(),
+                data: { name: normalizedName },
+              }
+            : { emailRedirectTo: buildEmailRedirect() },
+      })
+
+      if (error) {
+        logAuthError('signUp', error)
+
+        // Существующую почту не раскрываем: показываем тот же экран.
+        if (isExistingAccountError(error)) {
+          return 'check-email'
+        }
+
+        throw new Error(authErrorMessage(error, 'signup'))
+      }
+
+      if (data.session?.user) {
+        setUser(data.session.user)
+        setStatus('signed-in')
+        return 'signed-in'
+      }
+
+      return 'check-email'
+    },
+    [],
+  )
+
+  const resendConfirmation = useCallback(async (email: string) => {
+    if (supabase === null) {
+      throw new Error('Подключение к Supabase не настроено.')
+    }
+
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: normalizeEmail(email),
+      options: { emailRedirectTo: buildEmailRedirect() },
+    })
+
+    if (error) {
+      logAuthError('resend', error)
+      throw new Error(authErrorMessage(error, 'signup'))
+    }
+  }, [])
+
   const signOut = useCallback(async () => {
     if (supabase === null) {
       return
@@ -114,5 +220,14 @@ export function useAuth(): Auth {
     setStatus('signed-out')
   }, [])
 
-  return { status, user, signIn, signOut }
+  return {
+    status,
+    user,
+    linkError,
+    signIn,
+    signUp,
+    resendConfirmation,
+    signOut,
+    dismissLinkError,
+  }
 }

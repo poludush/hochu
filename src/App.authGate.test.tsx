@@ -11,8 +11,12 @@ const state = vi.hoisted(() => ({
   auth: {
     status: "signed-out" as AuthStatus,
     user: null as User | null,
+    linkError: null as string | null,
     signIn: vi.fn(async () => {}),
+    signUp: vi.fn(async () => "check-email" as const),
+    resendConfirmation: vi.fn(async () => {}),
     signOut: vi.fn(async () => {}),
+    dismissLinkError: vi.fn(),
   },
   openCloudCatalog: vi.fn(),
 }))
@@ -46,8 +50,12 @@ function headerCount(): string {
 beforeEach(() => {
   state.configured = true
   signedOut()
+  state.auth.linkError = null
   state.auth.signIn.mockClear()
+  state.auth.signUp.mockClear()
+  state.auth.resendConfirmation.mockClear()
   state.auth.signOut.mockClear()
+  state.auth.dismissLinkError.mockClear()
   state.openCloudCatalog.mockReset()
   state.openCloudCatalog.mockResolvedValue({
     repository: createFakeWishRepository(),
@@ -80,17 +88,17 @@ describe("App: гейт входа", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("без пользователя показывает гейт и открывает форму входа", () => {
+  it("без пользователя сразу показывает форму входа", () => {
     render(<App />)
 
     expect(
       screen.getByRole("heading", { name: "Войдите в аккаунт" }),
     ).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole("button", { name: "Войти" }))
-
     expect(screen.getByLabelText("Почта")).toBeInTheDocument()
     expect(screen.getByLabelText("Пароль")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Зарегистрироваться" }),
+    ).toBeInTheDocument()
   })
 
   it("с пользователем показывает каталог и передаёт его id в загрузку", async () => {
@@ -129,5 +137,67 @@ describe("App: гейт входа", () => {
     expect(
       screen.getByRole("heading", { name: "Войдите в аккаунт" }),
     ).toBeInTheDocument()
+  })
+})
+
+describe("App: регистрация и ссылка из письма", () => {
+  it("ссылка «Зарегистрироваться» открывает форму регистрации", () => {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText("Почта"), {
+      target: { value: "anna@mail.ru" },
+    })
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Зарегистрироваться",
+      }),
+    )
+
+    expect(
+      screen.getByRole("heading", { name: "Регистрация" }),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Имя")).toBeInTheDocument()
+    expect(screen.getByLabelText("Почта")).toHaveValue("anna@mail.ru")
+    expect(screen.getByLabelText("Повторите пароль")).toBeInTheDocument()
+  })
+
+  it("вход до подтверждения открывает проверку почты", async () => {
+    state.auth.signIn.mockRejectedValue(
+      new Error(
+        "Почта не подтверждена. Перейдите по ссылке из письма или запросите новое.",
+      ),
+    )
+
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText("Почта"), {
+      target: { value: "anna@mail.ru" },
+    })
+    fireEvent.change(screen.getByLabelText("Пароль"), {
+      target: { value: "secret1" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Войти" }))
+
+    expect(
+      await screen.findByRole("heading", { name: "Проверьте почту" }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Отправить ещё раз" }),
+    ).toBeEnabled()
+  })
+
+  it("показывает ошибку устаревшей ссылки и позволяет её закрыть", () => {
+    state.auth.linkError =
+      "Ссылка устарела или уже использована. Войдите, чтобы получить новое письмо."
+
+    render(<App />)
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Ссылка устарела или уже использована.",
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Понятно" }))
+
+    expect(state.auth.dismissLinkError).toHaveBeenCalledTimes(1)
   })
 })

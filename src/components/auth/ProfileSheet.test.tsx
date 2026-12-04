@@ -10,6 +10,7 @@ function renderSheet(
 
   render(
     <ProfileSheet
+      name="Аня"
       email="anna@example.com"
       onClose={onClose}
       onSignOut={onSignOut}

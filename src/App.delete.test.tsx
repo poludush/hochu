@@ -15,8 +15,12 @@ const state = vi.hoisted(() => ({
   auth: {
     status: "signed-in" as AuthStatus,
     user: null as User | null,
+    linkError: null as string | null,
     signIn: vi.fn(async () => {}),
+    signUp: vi.fn(async () => "check-email" as const),
+    resendConfirmation: vi.fn(async () => {}),
     signOut: vi.fn(async () => {}),
+    dismissLinkError: vi.fn(),
   },
   openCloudCatalog: vi.fn(),
 }))

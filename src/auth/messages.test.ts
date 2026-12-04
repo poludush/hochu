@@ -22,7 +22,7 @@ describe("authErrorMessage", () => {
       authErrorMessage(
         errorWith("Email not confirmed", { code: "email_not_confirmed" }),
       ),
-    ).toBe("Почта не подтверждена. Подтвердите её в Supabase и попробуйте снова.")
+    ).toBe("Почта не подтверждена. Перейдите по ссылке из письма или запросите новое.")
   })
 
   it("лимит попыток по статусу 429", () => {

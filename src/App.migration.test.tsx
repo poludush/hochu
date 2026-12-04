@@ -21,8 +21,12 @@ const state = vi.hoisted(() => ({
   auth: {
     status: "signed-in" as AuthStatus,
     user: null as User | null,
+    linkError: null as string | null,
     signIn: vi.fn(async () => {}),
+    signUp: vi.fn(async () => "check-email" as const),
+    resendConfirmation: vi.fn(async () => {}),
     signOut: vi.fn(async () => {}),
+    dismissLinkError: vi.fn(),
   },
   openCloudCatalog: vi.fn(),
 }))
@@ -57,9 +61,9 @@ function renderCatalog(options: FakeWishRepositoryOptions = {}) {
   state.auth.user = makeUser({ id: "user-1" })
   state.openCloudCatalog.mockResolvedValue({ repository, load })
 
-  render(<App />)
+  const result = render(<App />)
 
-  return repository
+  return { repository, ...result }
 }
 
 beforeEach(() => {
@@ -118,7 +122,7 @@ describe("App: перенос локальных желаний", () => {
     ]
     seedLocal(local)
 
-    const repository = renderCatalog()
+    const { repository } = renderCatalog()
 
     await screen.findByRole("heading", { name: "Перенести желания?" })
 
@@ -203,5 +207,63 @@ describe("App: перенос локальных желаний", () => {
     ).not.toBeInTheDocument()
     expect(migration.migrateLocalWishes).not.toHaveBeenCalled()
     expect(migration.markLocalMigrated).not.toHaveBeenCalled()
+  })
+
+  it("«Не сейчас» не повторяется после обновления страницы", async () => {
+    seedLocal([makeWish({ id: "w1", title: "Пад тай" })])
+
+    const { unmount } = renderCatalog()
+
+    await screen.findByRole("heading", { name: "Перенести желания?" })
+    fireEvent.click(screen.getByRole("button", { name: "Не сейчас" }))
+
+    expect(
+      screen.queryByRole("heading", { name: "Перенести желания?" }),
+    ).not.toBeInTheDocument()
+
+    unmount()
+    renderCatalog()
+
+    await screen.findByText("Пока пусто")
+    expect(
+      screen.queryByRole("heading", { name: "Перенести желания?" }),
+    ).not.toBeInTheDocument()
+  })
+
+  it("отказ не скрывает предложение другому аккаунту", async () => {
+    seedLocal([makeWish({ id: "w1", title: "Пад тай" })])
+
+    const { rerender } = renderCatalog()
+
+    await screen.findByRole("heading", { name: "Перенести желания?" })
+    fireEvent.click(screen.getByRole("button", { name: "Не сейчас" }))
+
+    state.auth.user = makeUser({ id: "user-2" })
+    rerender(<App />)
+
+    expect(
+      await screen.findByRole("heading", { name: "Перенести желания?" }),
+    ).toBeInTheDocument()
+  })
+
+  it("выход из аккаунта снова предлагает перенос", async () => {
+    seedLocal([makeWish({ id: "w1", title: "Пад тай" })])
+
+    const { rerender } = renderCatalog()
+
+    await screen.findByRole("heading", { name: "Перенести желания?" })
+    fireEvent.click(screen.getByRole("button", { name: "Не сейчас" }))
+
+    state.auth.status = "signed-out"
+    state.auth.user = null
+    rerender(<App />)
+
+    state.auth.status = "signed-in"
+    state.auth.user = makeUser({ id: "user-1" })
+    rerender(<App />)
+
+    expect(
+      await screen.findByRole("heading", { name: "Перенести желания?" }),
+    ).toBeInTheDocument()
   })
 })

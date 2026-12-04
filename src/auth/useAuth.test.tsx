@@ -11,6 +11,7 @@ import { makeUser } from "../test/factories"
 const holder = vi.hoisted(() => ({
   configured: true,
   client: null as unknown,
+  link: null as unknown,
 }))
 
 vi.mock("../lib/supabase", () => ({
@@ -19,6 +20,9 @@ vi.mock("../lib/supabase", () => ({
   },
   get supabase() {
     return holder.client
+  },
+  get initialAuthLink() {
+    return holder.link
   },
 }))
 
@@ -35,6 +39,7 @@ function setup(options: FakeSupabaseAuthOptions = {}) {
 beforeEach(() => {
   holder.configured = true
   holder.client = null
+  holder.link = null
 })
 
 describe("useAuth: чтение сессии", () => {
@@ -204,5 +209,166 @@ describe("useAuth: вход и выход", () => {
     })
 
     expect(result.current.status).toBe("unconfigured")
+  })
+})
+
+describe("useAuth: регистрация", () => {
+  it("без сессии возвращает check-email и передаёт redirect", async () => {
+    const { result, fake } = setup({ session: null })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-out"))
+
+    let outcome: string | null = null
+
+    await act(async () => {
+      outcome = await result.current.signUp(" New@Mail.RU ", "secret1")
+    })
+
+    expect(outcome).toBe("check-email")
+    expect(fake.signUp).toHaveBeenCalledWith({
+      email: "new@mail.ru",
+      password: "secret1",
+      options: { emailRedirectTo: expect.any(String) },
+    })
+    expect(result.current.status).toBe("signed-out")
+  })
+
+  it("передаёт необязательное имя в metadata", async () => {
+    const { result, fake } = setup({ session: null })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-out"))
+
+    await act(async () => {
+      await result.current.signUp("anna@mail.ru", "secret1", "  Аня  ")
+    })
+
+    expect(fake.signUp).toHaveBeenCalledWith({
+      email: "anna@mail.ru",
+      password: "secret1",
+      options: {
+        emailRedirectTo: expect.any(String),
+        data: { name: "Аня" },
+      },
+    })
+  })
+
+  it("если Supabase сразу вернул сессию, переводит в signed-in", async () => {
+    const { result } = setup({
+      session: null,
+      signUpResult: {
+        data: { user, session },
+        error: null,
+      },
+    })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-out"))
+
+    let outcome: string | null = null
+
+    await act(async () => {
+      outcome = await result.current.signUp("anna@example.com", "secret1")
+    })
+
+    expect(outcome).toBe("signed-in")
+    expect(result.current.status).toBe("signed-in")
+    expect(result.current.user?.id).toBe("user-1")
+  })
+
+  it("существующая почта не раскрывается: тот же check-email без ошибки", async () => {
+    const { result } = setup({
+      session: null,
+      signUpResult: {
+        data: { user: null, session: null },
+        error: {
+          message: "User already registered",
+          code: "user_already_exists",
+        },
+      },
+    })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-out"))
+
+    let outcome: string | null = null
+
+    await act(async () => {
+      outcome = await result.current.signUp("anna@example.com", "secret1")
+    })
+
+    expect(outcome).toBe("check-email")
+    expect(result.current.status).toBe("signed-out")
+  })
+
+  it("ошибка регистрации бросает русский текст", async () => {
+    const { result } = setup({
+      session: null,
+      signUpResult: {
+        data: { user: null, session: null },
+        error: {
+          message: "Signups not allowed for this instance",
+          code: "signup_disabled",
+        },
+      },
+    })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-out"))
+
+    await act(async () => {
+      await expect(
+        result.current.signUp("anna@example.com", "secret1"),
+      ).rejects.toThrow("Регистрация сейчас недоступна.")
+    })
+  })
+
+  it("resend отправляет письмо подтверждения", async () => {
+    const { result, fake } = setup({ session: null })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-out"))
+
+    await act(async () => {
+      await result.current.resendConfirmation(" Anna@Mail.RU ")
+    })
+
+    expect(fake.resend).toHaveBeenCalledWith({
+      type: "signup",
+      email: "anna@mail.ru",
+      options: { emailRedirectTo: expect.any(String) },
+    })
+  })
+
+  it("ошибка resend бросает понятный текст", async () => {
+    const { result } = setup({
+      session: null,
+      resendError: { message: "Too many requests", status: 429 },
+    })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-out"))
+
+    await act(async () => {
+      await expect(
+        result.current.resendConfirmation("anna@mail.ru"),
+      ).rejects.toThrow(
+        "Слишком много попыток. Подождите немного и попробуйте снова.",
+      )
+    })
+  })
+
+  it("ошибка из ссылки в письме показывается и сбрасывается", async () => {
+    holder.link = {
+      type: "error",
+      errorCode: "otp_expired",
+      errorDescription: "Email link is invalid or has expired",
+    }
+
+    const { result } = setup({ session: null })
+
+    await waitFor(() => expect(result.current.linkError).not.toBeNull())
+
+    expect(result.current.linkError).toBe(
+      "Ссылка устарела или уже использована. Войдите, чтобы получить новое письмо.",
+    )
+
+    act(() => result.current.dismissLinkError())
+
+    expect(result.current.linkError).toBeNull()
   })
 })

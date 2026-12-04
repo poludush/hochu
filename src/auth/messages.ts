@@ -2,6 +2,23 @@ import type { AuthError } from '@supabase/supabase-js'
 
 type ErrorLike = Pick<AuthError, 'message' | 'status' | 'code'> | Error
 
+/** Тексты, которые нужны и в сообщениях, и в компонентах. */
+export const AUTH_TEXT = {
+  emailNotConfirmed:
+    'Почта не подтверждена. Перейдите по ссылке из письма или запросите новое.',
+  signupDisabled: 'Регистрация сейчас недоступна.',
+  weakPassword:
+    'Пароль слишком простой. Придумайте пароль не короче 6 символов.',
+  rateLimit: 'Слишком много попыток. Подождите немного и попробуйте снова.',
+  network: 'Нет связи с сервером. Проверьте подключение и попробуйте снова.',
+  linkExpired:
+    'Ссылка устарела или уже использована. Войдите, чтобы получить новое письмо.',
+  linkFailed: 'Не удалось перейти по ссылке. Войдите и попробуйте снова.',
+} as const
+
+/** Контекст запроса: от него зависит часть формулировок. */
+export type AuthErrorContext = 'signin' | 'signup'
+
 function fieldsOf(error: ErrorLike): {
   message: string
   status?: number
@@ -17,7 +34,10 @@ function fieldsOf(error: ErrorLike): {
 }
 
 /** Понятный русский текст вместо технического сообщения Supabase. */
-export function authErrorMessage(error: ErrorLike): string {
+export function authErrorMessage(
+  error: ErrorLike,
+  context: AuthErrorContext = 'signin',
+): string {
   const { message, status, code } = fieldsOf(error)
   const lower = message.toLowerCase()
 
@@ -28,7 +48,7 @@ export function authErrorMessage(error: ErrorLike): string {
     lower.includes('rate limit') ||
     lower.includes('too many')
   ) {
-    return 'Слишком много попыток. Подождите немного и попробуйте снова.'
+    return AUTH_TEXT.rateLimit
   }
 
   if (
@@ -37,7 +57,7 @@ export function authErrorMessage(error: ErrorLike): string {
     lower.includes('fetch failed') ||
     lower.includes('load failed')
   ) {
-    return 'Нет связи с сервером. Проверьте подключение и попробуйте снова.'
+    return AUTH_TEXT.network
   }
 
   if (
@@ -57,16 +77,29 @@ export function authErrorMessage(error: ErrorLike): string {
   }
 
   if (code === 'email_not_confirmed' || lower.includes('email not confirmed')) {
-    return 'Почта не подтверждена. Подтвердите её в Supabase и попробуйте снова.'
+    return AUTH_TEXT.emailNotConfirmed
   }
 
   if (
-    lower.includes('password') &&
-    (lower.includes('at least') ||
-      lower.includes('too short') ||
-      lower.includes('weak'))
+    code === 'signup_disabled' ||
+    lower.includes('signups not allowed') ||
+    lower.includes('signup is disabled') ||
+    lower.includes('signups are disabled')
   ) {
-    return 'Пароль должен быть не короче 6 символов.'
+    return AUTH_TEXT.signupDisabled
+  }
+
+  if (
+    code === 'weak_password' ||
+    (lower.includes('password') &&
+      (lower.includes('at least') ||
+        lower.includes('too short') ||
+        lower.includes('weak') ||
+        lower.includes('should be')))
+  ) {
+    return context === 'signup'
+      ? AUTH_TEXT.weakPassword
+      : 'Пароль должен быть не короче 6 символов.'
   }
 
   if (lower.includes('email address') && lower.includes('invalid')) {
@@ -74,4 +107,17 @@ export function authErrorMessage(error: ErrorLike): string {
   }
 
   return 'Не удалось выполнить запрос. Попробуйте снова.'
+}
+
+/** Текст для ссылки, которая вернулась с ошибкой. */
+export function authLinkErrorMessage(errorCode: string | null): string {
+  if (
+    errorCode === 'otp_expired' ||
+    errorCode === 'access_denied' ||
+    errorCode === 'token_expired'
+  ) {
+    return AUTH_TEXT.linkExpired
+  }
+
+  return AUTH_TEXT.linkFailed
 }

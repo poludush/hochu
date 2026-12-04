@@ -5,15 +5,21 @@ import {
   type MouseEvent,
   type SyntheticEvent,
 } from 'react'
-import { displayNameFromEmail, initialOf } from '../../auth/identity'
+import { initialOf } from '../../auth/identity'
 
 type ProfileSheetProps = {
+  name: string
   email: string
   onClose: () => void
   onSignOut: () => Promise<void>
 }
 
-export function ProfileSheet({ email, onClose, onSignOut }: ProfileSheetProps) {
+export function ProfileSheet({
+  name,
+  email,
+  onClose,
+  onSignOut,
+}: ProfileSheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const confirmHeadingRef = useRef<HTMLHeadingElement>(null)
@@ -22,8 +28,6 @@ export function ProfileSheet({ email, onClose, onSignOut }: ProfileSheetProps) {
   const [isConfirming, setIsConfirming] = useState(false)
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  const name = displayNameFromEmail(email)
 
   useEffect(() => {
     const dialog = dialogRef.current

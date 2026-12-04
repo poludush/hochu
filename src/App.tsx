@@ -8,6 +8,7 @@ import { FilterChips } from './components/FilterChips'
 import { MigrationSheet } from './components/MigrationSheet'
 import { WishCard } from './components/WishCard'
 import { AuthHeader } from './components/auth/AuthHeader'
+import { displayNameFromUser } from './auth/identity'
 import { useAuth } from './auth/useAuth'
 import { openCloudCatalog } from './data/catalog'
 import {
@@ -15,6 +16,11 @@ import {
   markLocalMigrated,
   migrateLocalWishes,
 } from './data/localMigration'
+import {
+  clearMigrationDismissal,
+  dismissMigration,
+  isMigrationDismissed,
+} from './data/migrationDismissal'
 import {
   readLocalCatalogSnapshot,
   type CatalogLoad,
@@ -81,6 +87,14 @@ function App() {
   const auth = useAuth()
   const [notice, setNotice] = useState<string | null>(null)
 
+  useEffect(() => {
+    // «Не сейчас» живёт до конца сеанса аккаунта. После выхода
+    // следующий вход снова предложит перенос.
+    if (auth.status === 'signed-out') {
+      clearMigrationDismissal()
+    }
+  }, [auth.status])
+
   async function handleSignOut() {
     await auth.signOut()
     setNotice('Вы вышли. Желания сохранены в аккаунте.')
@@ -91,11 +105,27 @@ function App() {
   }
 
   if (auth.status === 'loading') {
-    return <AuthGate checking onSignIn={auth.signIn} />
+    return (
+      <AuthGate
+        checking
+        onSignIn={auth.signIn}
+        onSignUp={auth.signUp}
+        onResend={auth.resendConfirmation}
+      />
+    )
   }
 
   if (auth.user === null) {
-    return <AuthGate notice={notice} onSignIn={auth.signIn} />
+    return (
+      <AuthGate
+        notice={notice}
+        linkError={auth.linkError}
+        onDismissLinkError={auth.dismissLinkError}
+        onSignIn={auth.signIn}
+        onSignUp={auth.signUp}
+        onResend={auth.resendConfirmation}
+      />
+    )
   }
 
   return (
@@ -307,7 +337,11 @@ function CatalogApp({ user, onSignOut }: CatalogAppProps) {
   }
 
   function offerMigration() {
-    if (migrationDismissedRef.current || hasLocalMigrationFlag(user)) {
+    if (
+      migrationDismissedRef.current ||
+      isMigrationDismissed(user.id) ||
+      hasLocalMigrationFlag(user)
+    ) {
       return
     }
 
@@ -590,6 +624,7 @@ function CatalogApp({ user, onSignOut }: CatalogAppProps) {
 
   function handleDismissMigration() {
     migrationDismissedRef.current = true
+    dismissMigration(user.id)
     setMigration(null)
     setMigrationError(null)
   }
@@ -675,6 +710,7 @@ function CatalogApp({ user, onSignOut }: CatalogAppProps) {
               </p>
             )}
             <AuthHeader
+              name={displayNameFromUser(user)}
               email={user.email ?? ''}
               onSignOut={onSignOut}
             />

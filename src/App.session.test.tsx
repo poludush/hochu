@@ -3,7 +3,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@supabase/supabase-js"
@@ -25,6 +24,7 @@ const catalog = vi.hoisted(() => ({
 
 vi.mock("./lib/supabase", () => ({
   isSupabaseConfigured: true,
+  initialAuthLink: null,
   get supabase() {
     return holder.client
   },
@@ -73,16 +73,14 @@ describe("App: сессия и вход через реальный useAuth", ()
     render(<App />)
 
     await screen.findByRole("heading", { name: "Войдите в аккаунт" })
-    fireEvent.click(screen.getByRole("button", { name: "Войти" }))
 
-    const dialog = screen.getByRole("dialog")
-    fireEvent.change(within(dialog).getByLabelText("Почта"), {
+    fireEvent.change(screen.getByLabelText("Почта"), {
       target: { value: " Test@Mail.RU " },
     })
-    fireEvent.change(within(dialog).getByLabelText("Пароль"), {
+    fireEvent.change(screen.getByLabelText("Пароль"), {
       target: { value: "secret1" },
     })
-    fireEvent.click(within(dialog).getByRole("button", { name: "Войти" }))
+    fireEvent.click(screen.getByRole("button", { name: "Войти" }))
 
     await waitFor(() =>
       expect(fake.signInWithPassword).toHaveBeenCalledWith({
@@ -109,18 +107,16 @@ describe("App: сессия и вход через реальный useAuth", ()
     render(<App />)
 
     await screen.findByRole("heading", { name: "Войдите в аккаунт" })
-    fireEvent.click(screen.getByRole("button", { name: "Войти" }))
 
-    const dialog = screen.getByRole("dialog")
-    fireEvent.change(within(dialog).getByLabelText("Почта"), {
+    fireEvent.change(screen.getByLabelText("Почта"), {
       target: { value: "anna@example.com" },
     })
-    fireEvent.change(within(dialog).getByLabelText("Пароль"), {
+    fireEvent.change(screen.getByLabelText("Пароль"), {
       target: { value: "wrong1" },
     })
-    fireEvent.click(within(dialog).getByRole("button", { name: "Войти" }))
+    fireEvent.click(screen.getByRole("button", { name: "Войти" }))
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+    expect(await screen.findByRole("alert")).toHaveTextContent(
       "Неверная почта или пароль. Проверьте раскладку и попробуйте снова.",
     )
     expect(screen.queryByText("Пока пусто")).not.toBeInTheDocument()

@@ -1,18 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import { displayNameFromEmail, initialOf } from '../../auth/identity'
+import { initialOf } from '../../auth/identity'
 import { ProfileSheet } from './ProfileSheet'
 
 type AuthHeaderProps = {
+  name: string
   email: string
   onSignOut: () => Promise<void>
 }
 
-export function AuthHeader({ email, onSignOut }: AuthHeaderProps) {
+export function AuthHeader({ name, email, onSignOut }: AuthHeaderProps) {
   const [isProfileOpen, setIsProfileOpen] = useState(false)
   const profileButtonRef = useRef<HTMLButtonElement>(null)
   const wasProfileOpenRef = useRef(false)
-
-  const name = displayNameFromEmail(email)
 
   useEffect(() => {
     if (wasProfileOpenRef.current && !isProfileOpen) {
@@ -44,6 +43,7 @@ export function AuthHeader({ email, onSignOut }: AuthHeaderProps) {
 
       {isProfileOpen && (
         <ProfileSheet
+          name={name}
           email={email}
           onClose={() => setIsProfileOpen(false)}
           onSignOut={handleSignOut}
