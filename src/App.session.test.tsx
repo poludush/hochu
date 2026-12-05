@@ -16,6 +16,7 @@ import { makeUser } from "./test/factories"
 
 const holder = vi.hoisted(() => ({
   client: null as unknown,
+  link: null as unknown,
 }))
 
 const catalog = vi.hoisted(() => ({
@@ -24,7 +25,9 @@ const catalog = vi.hoisted(() => ({
 
 vi.mock("./lib/supabase", () => ({
   isSupabaseConfigured: true,
-  initialAuthLink: null,
+  get initialAuthLink() {
+    return holder.link
+  },
   get supabase() {
     return holder.client
   },
@@ -45,6 +48,8 @@ function setupAuth(options: FakeSupabaseAuthOptions = {}) {
 
 beforeEach(() => {
   holder.client = null
+  holder.link = null
+  window.sessionStorage.clear()
   catalog.openCloudCatalog.mockReset()
   catalog.openCloudCatalog.mockResolvedValue({
     repository: createFakeWishRepository(),
@@ -158,5 +163,64 @@ describe("App: сессия и вход через реальный useAuth", ()
     expect(
       await screen.findByRole("heading", { name: "Войдите в аккаунт" }),
     ).toBeInTheDocument()
+  })
+
+  it("ссылка восстановления открывает новый пароль, затем каталог", async () => {
+    holder.link = {
+      type: "recovery",
+      errorCode: null,
+      errorDescription: null,
+    }
+    const fake = setupAuth({ session: { user } as Session })
+
+    render(<App />)
+
+    expect(
+      await screen.findByRole("heading", { name: "Новый пароль" }),
+    ).toBeInTheDocument()
+    expect(screen.getByText("anna@example.com")).toBeInTheDocument()
+    expect(catalog.openCloudCatalog).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText("Новый пароль", { selector: "input" }), {
+      target: { value: "secret2" },
+    })
+    fireEvent.change(screen.getByLabelText("Повторите пароль"), {
+      target: { value: "secret2" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить пароль" }))
+
+    await waitFor(() =>
+      expect(fake.updateUser).toHaveBeenCalledWith({ password: "secret2" }),
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Пароль обновлён" }),
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Продолжить" }))
+
+    expect(await screen.findByText("Пока пусто")).toBeInTheDocument()
+    expect(catalog.openCloudCatalog).toHaveBeenCalledTimes(1)
+    expect(window.sessionStorage.getItem("hochu.password-recovery.v1")).toBe(
+      null,
+    )
+  })
+
+  it("ссылка восстановления без сессии показывает ошибку на входе", async () => {
+    holder.link = {
+      type: "recovery",
+      errorCode: null,
+      errorDescription: null,
+    }
+    setupAuth({ session: null })
+
+    render(<App />)
+
+    expect(
+      await screen.findByRole("heading", { name: "Войдите в аккаунт" }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Не удалось перейти по ссылке. Войдите и попробуйте снова.",
+    )
+    expect(catalog.openCloudCatalog).not.toHaveBeenCalled()
   })
 })

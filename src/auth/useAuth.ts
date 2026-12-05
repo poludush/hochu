@@ -3,7 +3,12 @@ import type { User } from '@supabase/supabase-js'
 import { supabase, isSupabaseConfigured, initialAuthLink } from '../lib/supabase'
 import { normalizeEmail, normalizeName } from './identity'
 import { buildEmailRedirect, clearAuthLink } from './links'
-import { authErrorMessage, authLinkErrorMessage } from './messages'
+import { authErrorMessage, authLinkErrorMessage, AUTH_TEXT } from './messages'
+import {
+  clearRecoveryPending,
+  isRecoveryPending,
+  markRecoveryPending,
+} from './recovery'
 
 export type AuthStatus =
   | 'loading'
@@ -19,6 +24,8 @@ export type Auth = {
   user: User | null
   /** Ошибка из ссылки в письме: устарела, уже использована и т. п. */
   linkError: string | null
+  /** Пользователь пришёл по ссылке восстановления и ещё не задал пароль. */
+  recovery: boolean
   signIn: (email: string, password: string) => Promise<void>
   signUp: (
     email: string,
@@ -26,6 +33,9 @@ export type Auth = {
     name?: string,
   ) => Promise<SignUpResult>
   resendConfirmation: (email: string) => Promise<void>
+  requestPasswordReset: (email: string) => Promise<void>
+  updatePassword: (password: string) => Promise<void>
+  finishRecovery: () => void
   signOut: () => Promise<void>
   dismissLinkError: () => void
 }
@@ -71,6 +81,9 @@ export function useAuth(): Auth {
 
     return authLinkErrorMessage(initialAuthLink.errorCode)
   })
+  const [recovery, setRecovery] = useState<boolean>(() =>
+    isRecoveryPending(),
+  )
 
   useEffect(() => {
     if (supabase === null) {
@@ -88,12 +101,35 @@ export function useAuth(): Auth {
 
         if (error) {
           console.warn('[hochu] Не удалось прочитать сессию.', error)
+
+          if (initialAuthLink?.type === 'recovery') {
+            setLinkError(AUTH_TEXT.linkFailed)
+          }
+
+          clearRecoveryPending()
+          setRecovery(false)
           setUser(null)
           setStatus('signed-out')
           return
         }
 
-        setUser(data.session?.user ?? null)
+        const sessionUser = data.session?.user ?? null
+
+        if (sessionUser === null) {
+          clearRecoveryPending()
+          setRecovery(false)
+
+          // Ссылка восстановления не дала сессию: показываем ошибку
+          // на экране входа, а не пустой экран «Новый пароль».
+          if (initialAuthLink?.type === 'recovery') {
+            setLinkError(AUTH_TEXT.linkFailed)
+          }
+        } else if (initialAuthLink?.type === 'recovery') {
+          markRecoveryPending()
+          setRecovery(true)
+        }
+
+        setUser(sessionUser)
         setStatus(data.session ? 'signed-in' : 'signed-out')
       })
       .finally(() => {
@@ -102,9 +138,19 @@ export function useAuth(): Auth {
         clearAuthLink()
       })
 
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) {
         return
+      }
+
+      if (event === 'PASSWORD_RECOVERY' && session?.user) {
+        markRecoveryPending()
+        setRecovery(true)
+      }
+
+      if (event === 'SIGNED_OUT' || session === null) {
+        clearRecoveryPending()
+        setRecovery(false)
       }
 
       setUser(session?.user ?? null)
@@ -137,6 +183,8 @@ export function useAuth(): Auth {
     }
 
     if (data.user) {
+      clearRecoveryPending()
+      setRecovery(false)
       setUser(data.user)
       setStatus('signed-in')
     }
@@ -177,6 +225,8 @@ export function useAuth(): Auth {
       }
 
       if (data.session?.user) {
+        clearRecoveryPending()
+        setRecovery(false)
         setUser(data.session.user)
         setStatus('signed-in')
         return 'signed-in'
@@ -204,6 +254,44 @@ export function useAuth(): Auth {
     }
   }, [])
 
+  const requestPasswordReset = useCallback(async (email: string) => {
+    if (supabase === null) {
+      throw new Error('Подключение к Supabase не настроено.')
+    }
+
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      normalizeEmail(email),
+      { redirectTo: buildEmailRedirect() },
+    )
+
+    if (error) {
+      logAuthError('resetPasswordForEmail', error)
+      throw new Error(authErrorMessage(error, 'recovery'))
+    }
+  }, [])
+
+  const updatePassword = useCallback(async (password: string) => {
+    if (supabase === null) {
+      throw new Error('Подключение к Supabase не настроено.')
+    }
+
+    const { error } = await supabase.auth.updateUser({ password })
+
+    if (error) {
+      logAuthError('updateUser', error)
+      throw new Error(authErrorMessage(error, 'recovery'))
+    }
+
+    // Пароль сохранён: после перезагрузки шаг восстановления не нужен.
+    // Состояние `recovery` оставляем включённым до экрана «Пароль обновлён».
+    clearRecoveryPending()
+  }, [])
+
+  const finishRecovery = useCallback(() => {
+    clearRecoveryPending()
+    setRecovery(false)
+  }, [])
+
   const signOut = useCallback(async () => {
     if (supabase === null) {
       return
@@ -216,6 +304,8 @@ export function useAuth(): Auth {
       throw new Error(authErrorMessage(error))
     }
 
+    clearRecoveryPending()
+    setRecovery(false)
     setUser(null)
     setStatus('signed-out')
   }, [])
@@ -224,9 +314,13 @@ export function useAuth(): Auth {
     status,
     user,
     linkError,
+    recovery,
     signIn,
     signUp,
     resendConfirmation,
+    requestPasswordReset,
+    updatePassword,
+    finishRecovery,
     signOut,
     dismissLinkError,
   }

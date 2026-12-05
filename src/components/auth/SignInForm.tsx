@@ -16,6 +16,7 @@ type SignInFormProps = {
   onSignIn: (email: string, password: string) => Promise<void>
   onSwitchToSignUp: (email: string) => void
   onEmailNotConfirmed: (email: string) => void
+  onForgotPassword: (email: string) => void
 }
 
 export function SignInForm({
@@ -23,6 +24,7 @@ export function SignInForm({
   onSignIn,
   onSwitchToSignUp,
   onEmailNotConfirmed,
+  onForgotPassword,
 }: SignInFormProps) {
   const emailRef = useRef<HTMLInputElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
@@ -117,7 +119,7 @@ export function SignInForm({
           type="email"
           inputMode="email"
           autoComplete="email"
-          placeholder="name@mail.ru"
+          placeholder="name@example.com"
           value={email}
           aria-invalid={emailError !== null}
           aria-describedby="auth-email-hint"
@@ -202,6 +204,17 @@ export function SignInForm({
           {isSubmitting ? 'Входим…' : 'Войти'}
         </button>
       </div>
+
+      <p className="auth-switch-row">
+        <button
+          type="button"
+          className="auth-switch"
+          onClick={() => onForgotPassword(normalizeEmail(email))}
+          disabled={isSubmitting}
+        >
+          Забыли пароль?
+        </button>
+      </p>
 
       <p className="auth-switch-row">
         Нет аккаунта?{' '}

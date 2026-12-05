@@ -6,16 +6,18 @@ import { SignInForm } from "./SignInForm"
 function renderForm(onSignIn = vi.fn().mockResolvedValue(undefined)) {
   const onSwitchToSignUp = vi.fn()
   const onEmailNotConfirmed = vi.fn()
+  const onForgotPassword = vi.fn()
 
   render(
     <SignInForm
       onSignIn={onSignIn}
       onSwitchToSignUp={onSwitchToSignUp}
       onEmailNotConfirmed={onEmailNotConfirmed}
+      onForgotPassword={onForgotPassword}
     />,
   )
 
-  return { onSignIn, onSwitchToSignUp, onEmailNotConfirmed }
+  return { onSignIn, onSwitchToSignUp, onEmailNotConfirmed, onForgotPassword }
 }
 
 function fillCredentials(email: string, password: string) {
@@ -123,5 +125,16 @@ describe("SignInForm", () => {
     )
 
     expect(onSwitchToSignUp).toHaveBeenCalledWith("test@mail.ru")
+  })
+
+  it("ссылка «Забыли пароль?» передаёт введённую почту", () => {
+    const { onForgotPassword } = renderForm()
+    fireEvent.change(screen.getByLabelText("Почта"), {
+      target: { value: " Test@Mail.RU " },
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "Забыли пароль?" }))
+
+    expect(onForgotPassword).toHaveBeenCalledWith("test@mail.ru")
   })
 })

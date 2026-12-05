@@ -15,6 +15,10 @@ const state = vi.hoisted(() => ({
     signIn: vi.fn(async () => {}),
     signUp: vi.fn(async () => "check-email" as const),
     resendConfirmation: vi.fn(async () => {}),
+    recovery: false,
+    requestPasswordReset: vi.fn(async () => {}),
+    updatePassword: vi.fn(async () => {}),
+    finishRecovery: vi.fn(),
     signOut: vi.fn(async () => {}),
     dismissLinkError: vi.fn(),
   },
@@ -39,6 +43,7 @@ vi.mock("./data/catalog", () => ({
 function signedOut() {
   state.auth.status = "signed-out"
   state.auth.user = null
+  state.auth.recovery = false
 }
 
 /** Счётчик в шапке разбит на элементы, поэтому читаем текст целиком. */
@@ -54,6 +59,9 @@ beforeEach(() => {
   state.auth.signIn.mockClear()
   state.auth.signUp.mockClear()
   state.auth.resendConfirmation.mockClear()
+  state.auth.requestPasswordReset.mockClear()
+  state.auth.updatePassword.mockClear()
+  state.auth.finishRecovery.mockClear()
   state.auth.signOut.mockClear()
   state.auth.dismissLinkError.mockClear()
   state.openCloudCatalog.mockReset()
@@ -199,5 +207,33 @@ describe("App: регистрация и ссылка из письма", () => 
     fireEvent.click(screen.getByRole("button", { name: "Понятно" }))
 
     expect(state.auth.dismissLinkError).toHaveBeenCalledTimes(1)
+  })
+
+  it("«Забыли пароль?» запрашивает письмо и показывает восстановление", async () => {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText("Почта"), {
+      target: { value: " Anna@Mail.RU " },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Забыли пароль?" }))
+
+    expect(
+      screen.getByRole("heading", { name: "Восстановление пароля" }),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Почта")).toHaveValue("anna@mail.ru")
+
+    fireEvent.click(screen.getByRole("button", { name: "Отправить ссылку" }))
+
+    await waitFor(() =>
+      expect(state.auth.requestPasswordReset).toHaveBeenCalledWith(
+        "anna@mail.ru",
+      ),
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Проверьте почту" }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Мы отправили ссылку для восстановления пароля/),
+    ).toBeInTheDocument()
   })
 })

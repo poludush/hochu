@@ -14,10 +14,13 @@ export const AUTH_TEXT = {
   linkExpired:
     'Ссылка устарела или уже использована. Войдите, чтобы получить новое письмо.',
   linkFailed: 'Не удалось перейти по ссылке. Войдите и попробуйте снова.',
+  recoverySessionExpired:
+    'Ссылка для восстановления устарела. Запросите новую и попробуйте снова.',
+  samePassword: 'Новый пароль совпадает со старым. Придумайте другой.',
 } as const
 
 /** Контекст запроса: от него зависит часть формулировок. */
-export type AuthErrorContext = 'signin' | 'signup'
+export type AuthErrorContext = 'signin' | 'signup' | 'recovery'
 
 function fieldsOf(error: ErrorLike): {
   message: string
@@ -87,6 +90,22 @@ export function authErrorMessage(
     lower.includes('signups are disabled')
   ) {
     return AUTH_TEXT.signupDisabled
+  }
+
+  if (
+    code === 'same_password' ||
+    lower.includes('different from the old password') ||
+    lower.includes('same password')
+  ) {
+    return AUTH_TEXT.samePassword
+  }
+
+  if (
+    code === 'session_not_found' ||
+    lower.includes('auth session missing') ||
+    lower.includes('session missing')
+  ) {
+    return AUTH_TEXT.recoverySessionExpired
   }
 
   if (

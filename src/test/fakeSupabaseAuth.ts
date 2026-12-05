@@ -21,6 +21,8 @@ export type FakeSupabaseAuthOptions = {
     error: FakeAuthError | null
   }
   resendError?: FakeAuthError | null
+  resetPasswordError?: FakeAuthError | null
+  updateUserError?: FakeAuthError | null
   signOutError?: FakeAuthError | null
 }
 
@@ -82,6 +84,23 @@ export function createFakeSupabaseAuth(options: FakeSupabaseAuthOptions = {}) {
     }) => ({ data: {}, error: options.resendError ?? null }),
   )
 
+  const resetPasswordForEmail = vi.fn(
+    async (_email: string, _options?: { redirectTo?: string }) => ({
+      data: {},
+      error: options.resetPasswordError ?? null,
+    }),
+  )
+
+  const updateUser = vi.fn(
+    async (_attributes: {
+      password?: string
+      data?: Record<string, unknown>
+    }) => ({
+      data: { user: options.session?.user ?? null },
+      error: options.updateUserError ?? null,
+    }),
+  )
+
   const signOut = vi.fn(async () => ({ error: options.signOutError ?? null }))
 
   const client = {
@@ -91,6 +110,8 @@ export function createFakeSupabaseAuth(options: FakeSupabaseAuthOptions = {}) {
       signInWithPassword,
       signUp,
       resend,
+      resetPasswordForEmail,
+      updateUser,
       signOut,
     },
   } as unknown as SupabaseClient
@@ -102,6 +123,8 @@ export function createFakeSupabaseAuth(options: FakeSupabaseAuthOptions = {}) {
     signInWithPassword,
     signUp,
     resend,
+    resetPasswordForEmail,
+    updateUser,
     signOut,
     unsubscribe,
     emit(event: AuthChangeEvent, session: Session | null) {

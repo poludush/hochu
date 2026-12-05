@@ -63,6 +63,25 @@ describe("CheckEmailView", () => {
     ).toBeDisabled()
   })
 
+  it("в режиме восстановления объясняет, что ссылка задаёт новый пароль", () => {
+    render(
+      <CheckEmailView
+        email="anna@mail.ru"
+        kind="recovery"
+        onResend={vi.fn()}
+        onChangeEmail={vi.fn()}
+        onSignIn={vi.fn()}
+      />,
+    )
+
+    expect(
+      screen.getByText(/чтобы задать новый пароль/),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(/чтобы подтвердить почту и войти/),
+    ).not.toBeInTheDocument()
+  })
+
   it("ошибка отправки показывается и не включает кулдаун заново", async () => {
     vi.useFakeTimers()
     const onResend = vi

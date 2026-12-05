@@ -5,6 +5,8 @@ const COOLDOWN_MS = COOLDOWN_SECONDS * 1000
 
 type CheckEmailViewProps = {
   email: string
+  /** Подтверждение регистрации или восстановление пароля. */
+  kind?: 'signup' | 'recovery'
   onResend: (email: string) => Promise<void>
   onChangeEmail: () => void
   onSignIn: () => void
@@ -14,6 +16,7 @@ type CheckEmailViewProps = {
 
 export function CheckEmailView({
   email,
+  kind = 'signup',
   onResend,
   onChangeEmail,
   onSignIn,
@@ -72,8 +75,18 @@ export function CheckEmailView({
   return (
     <div className="auth-form">
       <p className="auth-subtitle">
-        Мы отправили ссылку на <strong>{email}</strong>. Перейдите по ней,
-        чтобы подтвердить почту и войти.
+        {kind === 'recovery' ? (
+          <>
+            Мы отправили ссылку для восстановления пароля на{' '}
+            <strong>{email}</strong>. Перейдите по ней, чтобы задать новый
+            пароль.
+          </>
+        ) : (
+          <>
+            Мы отправили ссылку на <strong>{email}</strong>. Перейдите по ней,
+            чтобы подтвердить почту и войти.
+          </>
+        )}
       </p>
 
       <p className="auth-notice">

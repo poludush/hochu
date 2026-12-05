@@ -111,6 +111,25 @@ function App() {
         onSignIn={auth.signIn}
         onSignUp={auth.signUp}
         onResend={auth.resendConfirmation}
+        onRequestPasswordReset={auth.requestPasswordReset}
+        onUpdatePassword={auth.updatePassword}
+        onFinishRecovery={auth.finishRecovery}
+      />
+    )
+  }
+
+  if (auth.recovery && auth.user !== null) {
+    return (
+      <AuthGate
+        key="recovery"
+        recovery
+        recoveryEmail={auth.user.email ?? ''}
+        onSignIn={auth.signIn}
+        onSignUp={auth.signUp}
+        onResend={auth.resendConfirmation}
+        onRequestPasswordReset={auth.requestPasswordReset}
+        onUpdatePassword={auth.updatePassword}
+        onFinishRecovery={auth.finishRecovery}
       />
     )
   }
@@ -124,6 +143,9 @@ function App() {
         onSignIn={auth.signIn}
         onSignUp={auth.signUp}
         onResend={auth.resendConfirmation}
+        onRequestPasswordReset={auth.requestPasswordReset}
+        onUpdatePassword={auth.updatePassword}
+        onFinishRecovery={auth.finishRecovery}
       />
     )
   }

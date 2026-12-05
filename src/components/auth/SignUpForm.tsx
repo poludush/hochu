@@ -151,7 +151,7 @@ export function SignUpForm({
           type="email"
           inputMode="email"
           autoComplete="email"
-          placeholder="name@mail.ru"
+          placeholder="name@example.com"
           value={email}
           aria-invalid={emailError !== null}
           aria-describedby="signup-email-hint"

@@ -2,6 +2,11 @@ import { act, renderHook, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@supabase/supabase-js"
 import { useAuth } from "./useAuth"
+import { AUTH_TEXT } from "./messages"
+import {
+  isRecoveryPending,
+  markRecoveryPending,
+} from "./recovery"
 import {
   createFakeSupabaseAuth,
   type FakeSupabaseAuthOptions,
@@ -40,6 +45,7 @@ beforeEach(() => {
   holder.configured = true
   holder.client = null
   holder.link = null
+  window.sessionStorage.clear()
 })
 
 describe("useAuth: чтение сессии", () => {
@@ -370,5 +376,172 @@ describe("useAuth: регистрация", () => {
     act(() => result.current.dismissLinkError())
 
     expect(result.current.linkError).toBeNull()
+  })
+})
+
+describe("useAuth: восстановление пароля", () => {
+  it("ссылка восстановления с сессией включает режим и запоминает флаг", async () => {
+    holder.link = {
+      type: "recovery",
+      errorCode: null,
+      errorDescription: null,
+    }
+
+    const { result } = setup({ session })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-in"))
+
+    expect(result.current.recovery).toBe(true)
+    expect(isRecoveryPending()).toBe(true)
+  })
+
+  it("ссылка восстановления без сессии даёт ошибку и не включает режим", async () => {
+    holder.link = {
+      type: "recovery",
+      errorCode: null,
+      errorDescription: null,
+    }
+
+    const { result } = setup({ session: null })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-out"))
+
+    expect(result.current.recovery).toBe(false)
+    expect(result.current.linkError).toBe(AUTH_TEXT.linkFailed)
+    expect(isRecoveryPending()).toBe(false)
+  })
+
+  it("ошибка getSession при ссылке восстановления даёт ошибку ссылки", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    holder.link = {
+      type: "recovery",
+      errorCode: null,
+      errorDescription: null,
+    }
+
+    const { result } = setup({
+      session: null,
+      getSessionError: { message: "Failed to fetch" },
+    })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-out"))
+
+    expect(result.current.recovery).toBe(false)
+    expect(result.current.linkError).toBe(AUTH_TEXT.linkFailed)
+
+    warn.mockRestore()
+  })
+
+  it("событие PASSWORD_RECOVERY включает режим восстановления", async () => {
+    const { result, fake } = setup({ session })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-in"))
+    expect(result.current.recovery).toBe(false)
+
+    act(() => fake.emit("PASSWORD_RECOVERY", session))
+
+    expect(result.current.recovery).toBe(true)
+    expect(isRecoveryPending()).toBe(true)
+  })
+
+  it("восстановление переживает перезагрузку через sessionStorage", async () => {
+    markRecoveryPending()
+
+    const { result } = setup({ session })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-in"))
+
+    expect(result.current.recovery).toBe(true)
+  })
+
+  it("requestPasswordReset нормализует почту и передаёт redirectTo", async () => {
+    const { result, fake } = setup({ session: null })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-out"))
+
+    await act(async () => {
+      await result.current.requestPasswordReset(" Anna@Mail.RU ")
+    })
+
+    expect(fake.resetPasswordForEmail).toHaveBeenCalledWith("anna@mail.ru", {
+      redirectTo: expect.any(String),
+    })
+  })
+
+  it("ошибка requestPasswordReset бросает понятный текст", async () => {
+    const { result } = setup({
+      session: null,
+      resetPasswordError: { message: "Too many requests", status: 429 },
+    })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-out"))
+
+    await act(async () => {
+      await expect(
+        result.current.requestPasswordReset("anna@mail.ru"),
+      ).rejects.toThrow(
+        "Слишком много попыток. Подождите немного и попробуйте снова.",
+      )
+    })
+  })
+
+  it("updatePassword сохраняет пароль и снимает флаг, оставляя режим", async () => {
+    markRecoveryPending()
+    const { result, fake } = setup({ session })
+
+    await waitFor(() => expect(result.current.recovery).toBe(true))
+
+    await act(async () => {
+      await result.current.updatePassword("secret2")
+    })
+
+    expect(fake.updateUser).toHaveBeenCalledWith({ password: "secret2" })
+    expect(isRecoveryPending()).toBe(false)
+    // Экран «Пароль обновлён» ещё показывается.
+    expect(result.current.recovery).toBe(true)
+  })
+
+  it("ошибка updatePassword с тем же паролем объясняется понятным текстом", async () => {
+    const { result } = setup({
+      session,
+      updateUserError: {
+        message: "New password should be different from the old password.",
+        code: "same_password",
+      },
+    })
+
+    await waitFor(() => expect(result.current.status).toBe("signed-in"))
+
+    await act(async () => {
+      await expect(
+        result.current.updatePassword("secret1"),
+      ).rejects.toThrow(AUTH_TEXT.samePassword)
+    })
+  })
+
+  it("finishRecovery выключает режим и снимает флаг", async () => {
+    markRecoveryPending()
+    const { result } = setup({ session })
+
+    await waitFor(() => expect(result.current.recovery).toBe(true))
+
+    act(() => result.current.finishRecovery())
+
+    expect(result.current.recovery).toBe(false)
+    expect(isRecoveryPending()).toBe(false)
+  })
+
+  it("выход сбрасывает восстановление", async () => {
+    markRecoveryPending()
+    const { result } = setup({ session })
+
+    await waitFor(() => expect(result.current.recovery).toBe(true))
+
+    await act(async () => {
+      await result.current.signOut()
+    })
+
+    expect(result.current.recovery).toBe(false)
+    expect(isRecoveryPending()).toBe(false)
   })
 })
