@@ -25,16 +25,9 @@ async function signIn(page: Page): Promise<void> {
       page.getByRole("heading", { name: "Войдите в аккаунт" }),
     ).toBeVisible()
 
+    await page.getByLabel("Почта").fill(email)
+    await page.getByLabel("Пароль", { exact: true }).fill(password)
     await page.getByRole("button", { name: "Войти", exact: true }).click()
-
-    const dialog = page.getByRole("dialog")
-    await expect(dialog.getByRole("heading", { name: "Войти" })).toBeVisible()
-
-    await dialog.getByLabel("Почта").fill(email)
-    await dialog.getByLabel("Пароль").fill(password)
-    await dialog
-      .getByRole("button", { name: "Войти", exact: true })
-      .click()
 
     await expect(
       page.getByRole("button", { name: /^Профиль:/ }),
@@ -65,15 +58,65 @@ test.describe("smoke: публичный сайт", () => {
       ).toHaveCount(0)
     })
 
-    await test.step("открыть форму входа", async () => {
+    await test.step("проверить поля и ссылки формы", async () => {
+      await expect(page.getByLabel("Почта")).toBeVisible()
+      await expect(page.getByLabel("Пароль", { exact: true })).toBeVisible()
+      await expect(
+        page.getByRole("button", { name: "Забыли пароль?" }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole("button", { name: "Зарегистрироваться" }),
+      ).toBeVisible()
+    })
+  })
+
+  test("переходы между входом, регистрацией и восстановлением пароля", async ({
+    page,
+  }) => {
+    await page.goto("./")
+
+    await expect(
+      page.getByRole("heading", { name: "Войдите в аккаунт" }),
+    ).toBeVisible()
+
+    await test.step("открыть регистрацию", async () => {
+      await page.getByRole("button", { name: "Зарегистрироваться" }).click()
+
+      await expect(
+        page.getByRole("heading", { name: "Регистрация" }),
+      ).toBeVisible()
+      await expect(page.getByLabel("Имя")).toBeVisible()
+      await expect(page.getByLabel("Почта")).toBeVisible()
+      await expect(page.getByLabel("Пароль", { exact: true })).toBeVisible()
+      await expect(page.getByLabel("Повторите пароль")).toBeVisible()
+    })
+
+    await test.step("вернуться ко входу из регистрации", async () => {
       await page.getByRole("button", { name: "Войти", exact: true }).click()
 
-      const dialog = page.getByRole("dialog")
       await expect(
-        dialog.getByRole("heading", { name: "Войти" }),
+        page.getByRole("heading", { name: "Войдите в аккаунт" }),
       ).toBeVisible()
-      await expect(dialog.getByLabel("Почта")).toBeVisible()
-      await expect(dialog.getByLabel("Пароль")).toBeVisible()
+    })
+
+    await test.step("открыть восстановление пароля", async () => {
+      await page.getByRole("button", { name: "Забыли пароль?" }).click()
+
+      await expect(
+        page.getByRole("heading", { name: "Восстановление пароля" }),
+      ).toBeVisible()
+      await expect(page.getByLabel("Почта")).toBeVisible()
+      await expect(
+        page.getByRole("button", { name: "Отправить ссылку" }),
+      ).toBeVisible()
+    })
+
+    await test.step("вернуться ко входу из восстановления", async () => {
+      await page.getByRole("button", { name: "Войти", exact: true }).click()
+
+      await expect(
+        page.getByRole("heading", { name: "Войдите в аккаунт" }),
+      ).toBeVisible()
     })
   })
 
