@@ -1,6 +1,6 @@
 # Разбор PRD и реализации — «Хочу попробовать»
 
-**Исторический обзор на 2026-11-18.** Часть дефектов уже исправлена, актуальное состояние — код и PRD.md.
+**Исторический обзор версии до Supabase (2026-11-18).** Документ описывает приложение с демо-входом и хранением в `localStorage`: часть дефектов с тех пор исправлена. Актуальное состояние — `README.md`, `PRD.md` и код; этот файл не описывает текущую версию.
 **Дата:** 2026-11-18
 **Статус:** разбор PRD и текущего кода; код приложения не изменялся.
 **Источники:** `PRD.md`, `src/types.ts`, `src/data/wishRepository.ts`, `src/data/catalog.ts`, `src/App.tsx`, `src/components/AddWishSheet.tsx`, `src/components/WishCard.tsx`, `src/components/FilterChips.tsx`, `src/components/StorageErrorScreen.tsx`, файлы `src/auth/*`.
